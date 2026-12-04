@@ -31,8 +31,12 @@
   - Tự vô hiệu hóa gọn gàng nếu máy không có GPU NVIDIA (CPU & DNS vẫn dùng bình thường).
 
 ### 4. Mạng & DNS 1-Click (Wi-Fi · Ethernet · USB Điện thoại)
-- **Mở Steam · DNS 1.1.1.1:** Tự bật Cloudflare (`1.1.1.1`) + Google (`8.8.8.8`) cho **cả IPv4 lẫn IPv6**, tự bật **DNS over HTTPS (DoH)** trên Windows 11, áp dụng đồng thời cho Wi-Fi, mạng dây LAN và chia sẻ mạng USB từ điện thoại.
-- **DNS Mặc định (ISP):** Trả về DHCP tự động khi cần đăng nhập Wi-Fi công cộng / khách sạn.
+- **Chọn nhanh 5 máy chủ DNS (kèm IPv4 + IPv6 + DoH trên Windows 11):**
+  - **AdGuard (`94.140.14.140` — Khuyên dùng cho Steam ★)**
+  - **AdGuard Chặn quảng cáo (`94.140.14.14`)**
+  - **Cloudflare (`1.1.1.1`)**, **Google (`8.8.8.8`)**, **OpenDNS (`208.67.222.222`)**
+- Áp dụng đồng thời cho Wi-Fi, mạng dây LAN và chia sẻ mạng USB từ điện thoại, tự động nhận diện DNS hiện tại.
+- **Mặc định ISP:** Trả về DHCP tự động 1-click khi cần đăng nhập Wi-Fi công cộng / khách sạn.
 
 ---
 

@@ -1012,10 +1012,50 @@ namespace WinTuner
 
     internal static class DnsHelper
     {
-        public const string V4Primary   = "1.1.1.1";
-        public const string V4Secondary = "8.8.8.8";
-        public const string V6Primary   = "2606:4700:4700::1111";
-        public const string V6Secondary = "2001:4860:4860::8888";
+        public struct DnsPreset
+        {
+            public string Label;
+            public string ShortName;
+            public string V4Primary;
+            public string V4Secondary;
+            public string V6Primary;
+            public string V6Secondary;
+            public string DohTemplate;
+        }
+
+        public static readonly DnsPreset[] Presets = new[]
+        {
+            new DnsPreset {
+                Label = "AdGuard · 94.140.14.140 (Steam ★)", ShortName = "AdGuard",
+                V4Primary = "94.140.14.140", V4Secondary = "94.140.14.141",
+                V6Primary = "2a10:50c0::1:ff", V6Secondary = "2a10:50c0::2:ff",
+                DohTemplate = "https://unfiltered.adguard-dns.com/dns-query"
+            },
+            new DnsPreset {
+                Label = "AdGuard Chặn QC · 94.140.14.14", ShortName = "AdGuard QC",
+                V4Primary = "94.140.14.14", V4Secondary = "94.140.15.15",
+                V6Primary = "2a10:50c0::ad1:ff", V6Secondary = "2a10:50c0::ad2:ff",
+                DohTemplate = "https://dns.adguard-dns.com/dns-query"
+            },
+            new DnsPreset {
+                Label = "Cloudflare · 1.1.1.1", ShortName = "Cloudflare",
+                V4Primary = "1.1.1.1", V4Secondary = "1.0.0.1",
+                V6Primary = "2606:4700:4700::1111", V6Secondary = "2606:4700:4700::1001",
+                DohTemplate = "https://cloudflare-dns.com/dns-query"
+            },
+            new DnsPreset {
+                Label = "Google · 8.8.8.8", ShortName = "Google",
+                V4Primary = "8.8.8.8", V4Secondary = "8.8.4.4",
+                V6Primary = "2001:4860:4860::8888", V6Secondary = "2001:4860:4860::8844",
+                DohTemplate = "https://dns.google/dns-query"
+            },
+            new DnsPreset {
+                Label = "OpenDNS · 208.67.222.222", ShortName = "OpenDNS",
+                V4Primary = "208.67.222.222", V4Secondary = "208.67.220.220",
+                V6Primary = "2620:119:35::35", V6Secondary = "2620:119:53::53",
+                DohTemplate = "https://doh.opendns.com/dns-query"
+            }
+        };
 
         private static readonly string[] SkipKeywords = new[]
         {
@@ -1028,9 +1068,8 @@ namespace WinTuner
         public class AdapterDnsSummary
         {
             public List<string> ActiveNames = new List<string>();
-            public bool AllActiveSteamDns;
-            public bool AnyActiveSteamDns;
-            public bool AnyMissingV6;
+            public int MatchedPresetIndex = -1;
+            public bool IsCustomDnsActive;
             public string BadgeText = "● Chưa có mạng";
         }
 
@@ -1063,6 +1102,19 @@ namespace WinTuner
             return nic.Name;
         }
 
+        private static int MatchPresetByIp(string ip)
+        {
+            for (int i = 0; i < Presets.Length; i++)
+            {
+                if (string.Equals(ip, Presets[i].V4Primary, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ip, Presets[i].V4Secondary, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ip, Presets[i].V6Primary, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ip, Presets[i].V6Secondary, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return -1;
+        }
+
         public static AdapterDnsSummary Inspect()
         {
             var sum = new AdapterDnsSummary();
@@ -1070,8 +1122,7 @@ namespace WinTuner
             {
                 var nics = NetworkInterface.GetAllNetworkInterfaces();
                 int activeTotal = 0;
-                int activeSteamFull = 0;
-                int activeSteamAny = 0;
+                int matchedIdx = -1;
 
                 foreach (var nic in nics)
                 {
@@ -1079,10 +1130,6 @@ namespace WinTuner
                     if (nic.OperationalStatus != OperationalStatus.Up) continue;
                     activeTotal++;
                     sum.ActiveNames.Add(ShortLabel(nic));
-
-                    bool hasCustomV4 = false;
-                    bool hasIspV4 = false;
-                    bool hasIspV6 = false;
 
                     try
                     {
@@ -1093,35 +1140,16 @@ namespace WinTuner
                             int pct = s.IndexOf('%');
                             if (pct > 0) s = s.Substring(0, pct);
 
-                            if (ip.AddressFamily == AddressFamily.InterNetwork)
-                            {
-                                if (s == V4Primary || s == V4Secondary) hasCustomV4 = true;
-                                else hasIspV4 = true;
-                            }
-                            else if (ip.AddressFamily == AddressFamily.InterNetworkV6)
-                            {
-                                if (s.StartsWith("fec0:", StringComparison.OrdinalIgnoreCase) ||
-                                    s.StartsWith("fe80:", StringComparison.OrdinalIgnoreCase))
-                                    continue;
-                                if (string.Equals(s, V6Primary, StringComparison.OrdinalIgnoreCase) ||
-                                    string.Equals(s, V6Secondary, StringComparison.OrdinalIgnoreCase))
-                                    continue;
-                                hasIspV6 = true;
-                            }
+                            int idx = MatchPresetByIp(s);
+                            if (idx >= 0 && matchedIdx < 0)
+                                matchedIdx = idx;
                         }
                     }
                     catch { }
-
-                    if (hasCustomV4 && !hasIspV4)
-                    {
-                        activeSteamAny++;
-                        if (!hasIspV6) activeSteamFull++;
-                        else sum.AnyMissingV6 = true;
-                    }
                 }
 
-                sum.AllActiveSteamDns = (activeTotal > 0 && activeSteamFull == activeTotal);
-                sum.AnyActiveSteamDns = (activeSteamAny > 0);
+                sum.MatchedPresetIndex = matchedIdx;
+                sum.IsCustomDnsActive = (matchedIdx >= 0);
 
                 if (activeTotal == 0)
                 {
@@ -1130,14 +1158,10 @@ namespace WinTuner
                 else
                 {
                     string joined = string.Join(" + ", sum.ActiveNames.ToArray());
-                    if (joined.Length > 24) joined = activeTotal + " mạng";
+                    if (joined.Length > 20) joined = activeTotal + " mạng";
                     string dohTag = HardwareInfo.IsWindows11 ? " DoH" : "";
-                    if (sum.AllActiveSteamDns)
-                        sum.BadgeText = "● " + joined + " · 1.1.1.1" + dohTag;
-                    else if (sum.AnyActiveSteamDns && sum.AnyMissingV6)
-                        sum.BadgeText = "● " + joined + " · Thiếu IPv6";
-                    else if (sum.AnyActiveSteamDns)
-                        sum.BadgeText = "● " + joined + " · Chưa đồng bộ";
+                    if (matchedIdx >= 0)
+                        sum.BadgeText = "● " + joined + " · " + Presets[matchedIdx].ShortName + dohTag;
                     else
                         sum.BadgeText = "● " + joined + " · Mặc định ISP";
                 }
@@ -1170,15 +1194,16 @@ namespace WinTuner
             catch { return -1; }
         }
 
-        public static List<string> ApplySteamDnsToAll()
+        public static List<string> ApplyPresetToAll(int presetIndex)
         {
+            var pr = Presets[Math.Max(0, Math.Min(Presets.Length - 1, presetIndex))];
             var applied = new List<string>();
             if (HardwareInfo.IsWindows11)
             {
-                RunCmd("netsh", "dns add encryption server=" + V4Primary + " dohtemplate=https://cloudflare-dns.com/dns-query autoupgrade=yes udpfallback=yes");
-                RunCmd("netsh", "dns add encryption server=" + V4Secondary + " dohtemplate=https://dns.google/dns-query autoupgrade=yes udpfallback=yes");
-                RunCmd("netsh", "dns add encryption server=" + V6Primary + " dohtemplate=https://cloudflare-dns.com/dns-query autoupgrade=yes udpfallback=yes");
-                RunCmd("netsh", "dns add encryption server=" + V6Secondary + " dohtemplate=https://dns.google/dns-query autoupgrade=yes udpfallback=yes");
+                RunCmd("netsh", "dns add encryption server=" + pr.V4Primary + " dohtemplate=" + pr.DohTemplate + " autoupgrade=yes udpfallback=yes");
+                RunCmd("netsh", "dns add encryption server=" + pr.V4Secondary + " dohtemplate=" + pr.DohTemplate + " autoupgrade=yes udpfallback=yes");
+                RunCmd("netsh", "dns add encryption server=" + pr.V6Primary + " dohtemplate=" + pr.DohTemplate + " autoupgrade=yes udpfallback=yes");
+                RunCmd("netsh", "dns add encryption server=" + pr.V6Secondary + " dohtemplate=" + pr.DohTemplate + " autoupgrade=yes udpfallback=yes");
             }
 
             var nics = NetworkInterface.GetAllNetworkInterfaces();
@@ -1186,10 +1211,10 @@ namespace WinTuner
             {
                 if (!IsTargetAdapter(nic)) continue;
                 string safeName = nic.Name.Replace("\"", "");
-                RunCmd("netsh", string.Format("interface ipv4 set dnsservers name=\"{0}\" source=static address={1} register=primary validate=no", safeName, V4Primary));
-                RunCmd("netsh", string.Format("interface ipv4 add dnsservers name=\"{0}\" address={1} index=2 validate=no", safeName, V4Secondary));
-                RunCmd("netsh", string.Format("interface ipv6 set dnsservers name=\"{0}\" source=static address={1} register=primary validate=no", safeName, V6Primary));
-                RunCmd("netsh", string.Format("interface ipv6 add dnsservers name=\"{0}\" address={1} index=2 validate=no", safeName, V6Secondary));
+                RunCmd("netsh", string.Format("interface ipv4 set dnsservers name=\"{0}\" source=static address={1} register=primary validate=no", safeName, pr.V4Primary));
+                RunCmd("netsh", string.Format("interface ipv4 add dnsservers name=\"{0}\" address={1} index=2 validate=no", safeName, pr.V4Secondary));
+                RunCmd("netsh", string.Format("interface ipv6 set dnsservers name=\"{0}\" source=static address={1} register=primary validate=no", safeName, pr.V6Primary));
+                RunCmd("netsh", string.Format("interface ipv6 add dnsservers name=\"{0}\" address={1} index=2 validate=no", safeName, pr.V6Secondary));
                 applied.Add(ShortLabel(nic));
             }
             RunCmd("ipconfig", "/flushdns");
@@ -1401,7 +1426,7 @@ namespace WinTuner
 
         private const int BaseWidth = 516;
         private const int CompactHeight = 708;
-        private const int ExpandedHeight = 878;
+        private const int ExpandedHeight = 898;
 
         private readonly float dpiScale;
         private readonly bool simulateNoAb;
@@ -1460,10 +1485,13 @@ namespace WinTuner
         private PillButton btnWarnBrowse;
         private PillButton btnWarnRecheck;
 
-        // Network / DNS tiles
+        // Network / DNS selector
         private Label lblDnsBadge;
-        private SelectTile tileDnsSteam;
-        private SelectTile tileDnsAuto;
+        private RoundedCard cardDns;
+        private ComboBox cmbDns;
+        private PillButton btnApplyDns;
+        private PillButton btnResetDns;
+        private bool dnsComboInitialized;
 
         // Utility & Advanced
         private PillButton btnAdvToggle;
@@ -1800,7 +1828,7 @@ namespace WinTuner
             AddQuickOffsetButton("+150 Chuẩn", 150, 146, 60, 74);
             AddQuickOffsetButton("+180 Mạnh",  180, 226, 60, 72);
 
-            var lblCustomNote = MakeLabel("5 Profile mặc định luôn được giữ nguyên", 302, 63, 7.2f, FontStyle.Regular, textMuted, 166, 16);
+            var lblCustomNote = MakeLabel("Giữ nguyên 5P gốc", 302, 63, 7.5f, FontStyle.Regular, textMuted, 166, 16);
             lblCustomNote.TextAlign = ContentAlignment.MiddleRight;
             cardCustomGpu.Controls.Add(lblCustomNote);
 
@@ -1863,18 +1891,60 @@ namespace WinTuner
             // ===== SECTION 4: NETWORK & DNS =====
             Controls.Add(MakeLabel("MẠNG & DNS — WI-FI · LAN · USB", 20, 562, 8.0f, FontStyle.Bold, textMuted));
 
-            lblDnsBadge = MakeLabel("● Đang kiểm tra...", 264, 561, 8.0f, FontStyle.Bold, textMuted, 234, 18);
+            lblDnsBadge = MakeLabel("● Đang kiểm tra...", 252, 561, 8.0f, FontStyle.Bold, textMuted, 246, 18);
             lblDnsBadge.TextAlign = ContentAlignment.MiddleRight;
             Controls.Add(lblDnsBadge);
 
-            string dnsSub = HardwareInfo.IsWindows11 ? "Cloudflare + Google · DoH (v4+v6)" : "Cloudflare + Google (IPv4 + IPv6)";
-            tileDnsSteam = MakeTile("Mở Steam · DNS 1.1.1.1", dnsSub,                         18,  580, 234, 48, fillCyan,  accentCyan);
-            tileDnsAuto  = MakeTile("DNS Mặc định (ISP)",     "Tự động DHCP · Wi-Fi công cộng", 264, 580, 234, 48, fillAmber, accentAmber);
+            cardDns = new RoundedCard
+            {
+                Location = new Point(S(18), S(580)),
+                Size = new Size(S(480), S(48)),
+                Radius = S(10)
+            };
+            Controls.Add(cardDns);
 
-            tileDnsSteam.Click += (s, e) => ApplyDnsMode(true);
-            tileDnsAuto.Click  += (s, e) => ApplyDnsMode(false);
+            cardDns.Controls.Add(MakeLabel("DNS:", 12, 15, 8.4f, FontStyle.Bold, textMuted));
+            cmbDns = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Color.FromArgb(34, 40, 54),
+                ForeColor = textWhite,
+                FlatStyle = FlatStyle.Flat,
+                Font = F(8.5f, FontStyle.Bold),
+                Location = new Point(S(48), S(12)),
+                Size = new Size(S(232), S(24))
+            };
+            foreach (var pr in DnsHelper.Presets) cmbDns.Items.Add(pr.Label);
+            cmbDns.SelectedIndex = 0;
+            cardDns.Controls.Add(cmbDns);
 
-            Controls.AddRange(new Control[] { tileDnsSteam, tileDnsAuto });
+            btnApplyDns = new PillButton
+            {
+                LabelText = "Áp dụng",
+                Location = new Point(S(288), S(11)),
+                Size = new Size(S(84), S(26)),
+                FillColor = Color.FromArgb(14, 116, 144),
+                HoverColor = Color.FromArgb(8, 145, 178),
+                BorderColor = accentCyan,
+                TextColor = textWhite,
+                FontSize = 8.4f,
+                Radius = S(6)
+            };
+            btnApplyDns.Click += (s, e) => ApplyDnsMode(false);
+            cardDns.Controls.Add(btnApplyDns);
+
+            btnResetDns = new PillButton
+            {
+                LabelText = "Mặc định ISP",
+                Location = new Point(S(380), S(11)),
+                Size = new Size(S(88), S(26)),
+                TextColor = accentAmber,
+                BorderColor = accentAmber,
+                FontSize = 8.0f,
+                Radius = S(6)
+            };
+            btnResetDns.Click += (s, e) => ApplyDnsMode(true);
+            cardDns.Controls.Add(btnResetDns);
 
             // ===== UTILITY ROW =====
             btnAdvToggle = new PillButton
@@ -1903,7 +1973,7 @@ namespace WinTuner
             cardAdvanced = new RoundedCard
             {
                 Location = new Point(S(18), S(676)),
-                Size = new Size(S(480), S(154)),
+                Size = new Size(S(480), S(174)),
                 Radius = S(10),
                 Visible = false
             };
@@ -1913,24 +1983,25 @@ namespace WinTuner
 
             sliderPct = new TrackBar
             {
+                AutoSize = false,
                 Minimum = 50,
                 Maximum = 100,
                 Value = 100,
                 TickFrequency = 5,
-                Location = new Point(S(8), S(28)),
-                Size = new Size(S(294), S(36)),
+                Location = new Point(S(8), S(30)),
+                Size = new Size(S(294), S(32)),
                 BackColor = Color.FromArgb(24, 28, 37)
             };
             sliderPct.Scroll += (s, e) => lblSliderVal.Text = sliderPct.Value + "%";
             cardAdvanced.Controls.Add(sliderPct);
 
-            lblSliderVal = MakeLabel("100%", 310, 32, 11.5f, FontStyle.Bold, accentCyan, 56, 24);
+            lblSliderVal = MakeLabel("100%", 310, 34, 11.5f, FontStyle.Bold, accentCyan, 56, 24);
             cardAdvanced.Controls.Add(lblSliderVal);
 
             var btnApplyPct = new PillButton
             {
                 LabelText = "Áp dụng",
-                Location = new Point(S(378), S(28)),
+                Location = new Point(S(378), S(31)),
                 Size = new Size(S(88), S(28)),
                 FillColor = Color.FromArgb(14, 116, 144),
                 HoverColor = Color.FromArgb(8, 145, 178),
@@ -1946,7 +2017,7 @@ namespace WinTuner
             };
             cardAdvanced.Controls.Add(btnApplyPct);
 
-            cardAdvanced.Controls.Add(MakeLabel("Turbo Boost:", 12, 74, 8.5f, FontStyle.Regular, textMuted));
+            cardAdvanced.Controls.Add(MakeLabel("Turbo Boost:", 12, 82, 8.5f, FontStyle.Regular, textMuted));
             cmbBoost = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
@@ -1954,7 +2025,7 @@ namespace WinTuner
                 ForeColor = textWhite,
                 FlatStyle = FlatStyle.Flat,
                 Font = F(8.5f),
-                Location = new Point(S(102), S(70)),
+                Location = new Point(S(102), S(78)),
                 Size = new Size(S(364), S(24))
             };
             cmbBoost.Items.AddRange(BoostLabels);
@@ -1969,7 +2040,7 @@ namespace WinTuner
             };
             cardAdvanced.Controls.Add(cmbBoost);
 
-            cardAdvanced.Controls.Add(MakeLabel("Nguồn Win:", 12, 104, 8.5f, FontStyle.Regular, textMuted));
+            cardAdvanced.Controls.Add(MakeLabel("Nguồn Win:", 12, 116, 8.5f, FontStyle.Regular, textMuted));
             cmbOverlay = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
@@ -1977,7 +2048,7 @@ namespace WinTuner
                 ForeColor = textWhite,
                 FlatStyle = FlatStyle.Flat,
                 Font = F(8.5f),
-                Location = new Point(S(102), S(100)),
+                Location = new Point(S(102), S(112)),
                 Size = new Size(S(364), S(24))
             };
             cmbOverlay.Items.AddRange(OverlayLabels);
@@ -2001,7 +2072,7 @@ namespace WinTuner
                 Font = F(8.2f),
                 ForeColor = textMuted,
                 BackColor = Color.FromArgb(24, 28, 37),
-                Location = new Point(S(12), S(130)),
+                Location = new Point(S(12), S(146)),
                 AutoSize = true
             };
             cardAdvanced.Controls.Add(chkDC);
@@ -2244,7 +2315,7 @@ namespace WinTuner
                 cardAdvanced.Visible = true;
                 btnAdvToggle.LabelText = "⚙ Ẩn tinh chỉnh CPU nâng cao ▴";
                 btnAdvToggle.Invalidate();
-                lblStatus.Location = new Point(S(20), S(838));
+                lblStatus.Location = new Point(S(20), S(858));
                 ClientSize = new Size(S(BaseWidth), S(ExpandedHeight - 12));
             }
             else
@@ -2427,24 +2498,20 @@ namespace WinTuner
             {
                 var dns = DnsHelper.Inspect();
                 lblDnsBadge.Text = dns.BadgeText;
-                if (dns.AllActiveSteamDns)
+                if (dns.IsCustomDnsActive)
                 {
                     lblDnsBadge.ForeColor = accentGreen;
-                    tileDnsSteam.IsActive = true;
-                    tileDnsAuto.IsActive  = false;
-                }
-                else if (dns.ActiveNames.Count > 0 && !dns.AnyActiveSteamDns)
-                {
-                    lblDnsBadge.ForeColor = accentAmber;
-                    tileDnsSteam.IsActive = false;
-                    tileDnsAuto.IsActive  = true;
+                    cardDns.BorderColor = accentCyan;
+                    if (!dnsComboInitialized && dns.MatchedPresetIndex >= 0 && dns.MatchedPresetIndex < cmbDns.Items.Count)
+                        cmbDns.SelectedIndex = dns.MatchedPresetIndex;
                 }
                 else
                 {
-                    lblDnsBadge.ForeColor = dns.AnyActiveSteamDns ? accentCyan : textMuted;
-                    tileDnsSteam.IsActive = false;
-                    tileDnsAuto.IsActive  = false;
+                    lblDnsBadge.ForeColor = dns.ActiveNames.Count > 0 ? accentAmber : textMuted;
+                    cardDns.BorderColor = Color.FromArgb(42, 49, 64);
                 }
+                dnsComboInitialized = true;
+                cardDns.Invalidate();
             }
         }
 
@@ -2625,15 +2692,19 @@ namespace WinTuner
             catch { }
         }
 
-        private void ApplyDnsMode(bool enableSteam)
+        private void ApplyDnsMode(bool resetToIsp)
         {
             if (dnsBusy) return;
+            int idx = Math.Max(0, cmbDns.SelectedIndex);
+            var preset = DnsHelper.Presets[idx];
             dnsBusy = true;
+            btnApplyDns.Enabled = false;
+            btnResetDns.Enabled = false;
             lblDnsBadge.Text = "● Đang áp dụng...";
             lblDnsBadge.ForeColor = accentCyan;
-            lblStatus.Text = enableSteam
-                ? "Đang bật DNS 1.1.1.1 + 8.8.8.8 cho Wi-Fi, LAN & USB..."
-                : "Đang trả DNS về Mặc định (DHCP) cho Wi-Fi, LAN & USB...";
+            lblStatus.Text = resetToIsp
+                ? "Đang trả DNS về Mặc định (DHCP) cho Wi-Fi, LAN & USB..."
+                : string.Format("Đang bật DNS {0} ({1}) cho Wi-Fi, LAN & USB...", preset.ShortName, preset.V4Primary);
             lblStatus.ForeColor = accentCyan;
 
             ThreadPool.QueueUserWorkItem(_ =>
@@ -2642,7 +2713,7 @@ namespace WinTuner
                 string err = null;
                 try
                 {
-                    updated = enableSteam ? DnsHelper.ApplySteamDnsToAll() : DnsHelper.ResetDnsToAutoAll();
+                    updated = resetToIsp ? DnsHelper.ResetDnsToAutoAll() : DnsHelper.ApplyPresetToAll(idx);
                 }
                 catch (Exception ex) { err = ex.Message; }
 
@@ -2651,6 +2722,8 @@ namespace WinTuner
                     BeginInvoke((Action)(() =>
                     {
                         dnsBusy = false;
+                        btnApplyDns.Enabled = true;
+                        btnResetDns.Enabled = true;
                         RefreshAllStates();
                         if (err != null)
                         {
@@ -2663,10 +2736,10 @@ namespace WinTuner
                         else
                         {
                             string list = string.Join(", ", updated.ToArray());
-                            if (enableSteam)
+                            if (!resetToIsp)
                             {
-                                string tag = HardwareInfo.IsWindows11 ? " + DoH (v4+v6)" : " (v4+v6)";
-                                SetStatus(true, "✓ Đã bật DNS 1.1.1.1" + tag + " cho: " + list + ".");
+                                string tag = HardwareInfo.IsWindows11 ? " + DoH" : "";
+                                SetStatus(true, string.Format("✓ Đã bật DNS {0} ({1}{2}) cho: {3}.", preset.ShortName, preset.V4Primary, tag, list));
                             }
                             else
                             {
