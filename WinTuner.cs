@@ -16,6 +16,43 @@ using Microsoft.Win32;
 
 namespace WinTuner
 {
+    internal static class I18n
+    {
+        public static bool En { get; set; }
+        public static string T(string vi, string en) { return En ? en : vi; }
+
+        public static void Init()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\WinTunerApp"))
+                {
+                    if (k != null)
+                    {
+                        string saved = k.GetValue("Lang") as string;
+                        if (string.Equals(saved, "en", StringComparison.OrdinalIgnoreCase)) { En = true; return; }
+                        if (string.Equals(saved, "vi", StringComparison.OrdinalIgnoreCase)) { En = false; return; }
+                    }
+                }
+            }
+            catch { }
+            En = !string.Equals(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, "vi", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void Toggle()
+        {
+            En = !En;
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(@"Software\WinTunerApp"))
+                {
+                    if (k != null) k.SetValue("Lang", En ? "en" : "vi");
+                }
+            }
+            catch { }
+        }
+    }
+
     internal enum GpuSupportState
     {
         Ready,
@@ -537,7 +574,9 @@ namespace WinTuner
         public struct GpuPreset
         {
             public int Slot;
-            public string Name;
+            public string NameVi;
+            public string NameEn;
+            public string Name { get { return I18n.En ? NameEn : NameVi; } }
             public int TargetMv;
             public int TargetMhz;
             public int MemOffsetMhz;
@@ -779,13 +818,21 @@ namespace WinTuner
             vHi = Math.Max(vLo + 80f, Math.Min(1000f, vHi));
 
             float[] ratios = new[] { 0.00f, 0.22f, 0.44f, 0.66f, 1.00f };
-            string[] names = new[]
+            string[] namesVi = new[]
             {
                 "P1 · Cực mát",
                 "P2 · Siêu mát",
                 "P3 · Cân bằng ★",
                 "P4 · Mạnh mát",
                 "P5 · Hiệu năng"
+            };
+            string[] namesEn = new[]
+            {
+                "P1 · Ultra Cool",
+                "P2 · Super Cool",
+                "P3 · Balanced ★",
+                "P4 · Cool Perf",
+                "P5 · High Perf"
             };
 
             var presets = new GpuPreset[5];
@@ -802,7 +849,8 @@ namespace WinTuner
                 presets[i] = new GpuPreset
                 {
                     Slot = i + 1,
-                    Name = names[i],
+                    NameVi = namesVi[i],
+                    NameEn = namesEn[i],
                     TargetMv = (int)Math.Round(pt.Mv),
                     TargetMhz = (int)Math.Round(pt.BaseMhz) + SafeCommunityOffsetMhz,
                     MemOffsetMhz = 0
@@ -1014,7 +1062,9 @@ namespace WinTuner
     {
         public struct DnsPreset
         {
-            public string Label;
+            public string LabelVi;
+            public string LabelEn;
+            public string Label { get { return I18n.En ? LabelEn : LabelVi; } }
             public string ShortName;
             public string V4Primary;
             public string V4Secondary;
@@ -1026,31 +1076,31 @@ namespace WinTuner
         public static readonly DnsPreset[] Presets = new[]
         {
             new DnsPreset {
-                Label = "AdGuard · 94.140.14.140 (Steam ★)", ShortName = "AdGuard",
+                LabelVi = "AdGuard · 94.140.14.140 (Steam ★)", LabelEn = "AdGuard · 94.140.14.140 (Unfiltered ★)", ShortName = "AdGuard",
                 V4Primary = "94.140.14.140", V4Secondary = "94.140.14.141",
                 V6Primary = "2a10:50c0::1:ff", V6Secondary = "2a10:50c0::2:ff",
                 DohTemplate = "https://unfiltered.adguard-dns.com/dns-query"
             },
             new DnsPreset {
-                Label = "AdGuard Chặn QC · 94.140.14.14", ShortName = "AdGuard QC",
+                LabelVi = "AdGuard Chặn QC · 94.140.14.14", LabelEn = "AdGuard AdBlock · 94.140.14.14", ShortName = "AdGuard Ads",
                 V4Primary = "94.140.14.14", V4Secondary = "94.140.15.15",
                 V6Primary = "2a10:50c0::ad1:ff", V6Secondary = "2a10:50c0::ad2:ff",
                 DohTemplate = "https://dns.adguard-dns.com/dns-query"
             },
             new DnsPreset {
-                Label = "Cloudflare · 1.1.1.1", ShortName = "Cloudflare",
+                LabelVi = "Cloudflare · 1.1.1.1", LabelEn = "Cloudflare · 1.1.1.1", ShortName = "Cloudflare",
                 V4Primary = "1.1.1.1", V4Secondary = "1.0.0.1",
                 V6Primary = "2606:4700:4700::1111", V6Secondary = "2606:4700:4700::1001",
                 DohTemplate = "https://cloudflare-dns.com/dns-query"
             },
             new DnsPreset {
-                Label = "Google · 8.8.8.8", ShortName = "Google",
+                LabelVi = "Google · 8.8.8.8", LabelEn = "Google · 8.8.8.8", ShortName = "Google",
                 V4Primary = "8.8.8.8", V4Secondary = "8.8.4.4",
                 V6Primary = "2001:4860:4860::8888", V6Secondary = "2001:4860:4860::8844",
                 DohTemplate = "https://dns.google/dns-query"
             },
             new DnsPreset {
-                Label = "OpenDNS · 208.67.222.222", ShortName = "OpenDNS",
+                LabelVi = "OpenDNS · 208.67.222.222", LabelEn = "OpenDNS · 208.67.222.222", ShortName = "OpenDNS",
                 V4Primary = "208.67.222.222", V4Secondary = "208.67.220.220",
                 V6Primary = "2620:119:35::35", V6Secondary = "2620:119:53::53",
                 DohTemplate = "https://doh.opendns.com/dns-query"
@@ -1153,22 +1203,22 @@ namespace WinTuner
 
                 if (activeTotal == 0)
                 {
-                    sum.BadgeText = "● Chưa kết nối mạng";
+                    sum.BadgeText = I18n.T("● Chưa kết nối mạng", "● Not connected");
                 }
                 else
                 {
                     string joined = string.Join(" + ", sum.ActiveNames.ToArray());
-                    if (joined.Length > 20) joined = activeTotal + " mạng";
+                    if (joined.Length > 20) joined = activeTotal + I18n.T(" mạng", " NICs");
                     string dohTag = HardwareInfo.IsWindows11 ? " DoH" : "";
                     if (matchedIdx >= 0)
                         sum.BadgeText = "● " + joined + " · " + Presets[matchedIdx].ShortName + dohTag;
                     else
-                        sum.BadgeText = "● " + joined + " · Mặc định ISP";
+                        sum.BadgeText = "● " + joined + I18n.T(" · Mặc định ISP", " · Default ISP");
                 }
             }
             catch
             {
-                sum.BadgeText = "● Không đọc được mạng";
+                sum.BadgeText = I18n.T("● Không đọc được mạng", "● Network error");
             }
             return sum;
         }
@@ -1442,8 +1492,10 @@ namespace WinTuner
         private bool dnsBusy;
         private bool gpuBusy;
 
-        // Top cards
+        // Top cards & language toggle
         private Label lblHardwareHeader;
+        private PillButton btnLangToggle;
+        private Label lblCpuTopTitle;
         private Label lblCpuGHz;
         private Label lblCpuLoad;
         private Label lblCpuDetail;
@@ -1451,6 +1503,18 @@ namespace WinTuner
         private Label lblGpuBadge;
         private Label lblGpuDetail;
         private PillButton btnMeasureGpu;
+
+        // Section labels & quick offset buttons (for live VI/EN switching)
+        private Label lblComboSection;
+        private Label lblCpuSection;
+        private Label lblCustomTitle;
+        private Label lblCustomNote;
+        private Label lblDnsSection;
+        private Label lblAdvPctHelp;
+        private Label lblAdvBoost;
+        private Label lblAdvOverlay;
+        private PillButton btnApplyPct;
+        private PillButton[] btnQuickOffsets = new PillButton[4];
 
         // Combo tiles
         private SelectTile tileComboGame;
@@ -1518,7 +1582,7 @@ namespace WinTuner
         private readonly Color textWhite   = Color.FromArgb(241, 245, 249);
         private readonly Color textMuted   = Color.FromArgb(148, 163, 184);
 
-        private static readonly string[] BoostLabels = new[]
+        private static readonly string[] BoostLabelsVi = new[]
         {
             "0 — Tắt Turbo Boost (Chạy xung gốc · Cực mát)",
             "1 — Bật cơ bản (Enabled)",
@@ -1527,16 +1591,36 @@ namespace WinTuner
             "4 — Cân bằng hiệu quả (Eff. Aggressive)"
         };
 
-        private static readonly string[] OverlayLabels = new[]
+        private static readonly string[] BoostLabelsEn = new[]
+        {
+            "0 — Disabled (Base clock · Ultra cool)",
+            "1 — Enabled",
+            "2 — Aggressive (Windows Default)",
+            "3 — Efficient Enabled (Smart cool)",
+            "4 — Efficient Aggressive (Balanced)"
+        };
+
+        private static readonly string[] OverlayLabelsVi = new[]
         {
             "Tiết kiệm điện (Best Power Efficiency)",
             "Cân bằng (Balanced)",
             "Hiệu năng cao (Best Performance)"
         };
 
+        private static readonly string[] OverlayLabelsEn = new[]
+        {
+            "Best Power Efficiency",
+            "Balanced",
+            "Best Performance"
+        };
+
+        private string[] BoostLabels { get { return I18n.En ? BoostLabelsEn : BoostLabelsVi; } }
+        private string[] OverlayLabels { get { return I18n.En ? OverlayLabelsEn : OverlayLabelsVi; } }
+
         public MainForm(bool simNoAb)
         {
             simulateNoAb = simNoAb;
+            I18n.Init();
             using (Graphics g = CreateGraphics()) dpiScale = g.DpiX / 96f;
 
             HardwareInfo.Detect(simulateNoAb);
@@ -1562,6 +1646,7 @@ namespace WinTuner
                 NativePower.EnableDarkTitleBar(Handle);
                 ApplyGpuAvailabilityUI();
                 LoadSavedCustomInputs();
+                ApplyLanguage();
                 RefreshAllStates();
                 ActiveControl = dummyFocus;
                 liveTimer.Start();
@@ -1632,19 +1717,41 @@ namespace WinTuner
             Controls.Add(MakeLabel("WinTuner", 18, 10, 13.5f, FontStyle.Bold, textWhite));
             lblHardwareHeader = MakeLabel(
                 HardwareInfo.CpuName + "  ·  " + HardwareInfo.GpuName,
-                122, 16, 8.2f, FontStyle.Regular, textMuted, 376, 18);
+                116, 16, 8.0f, FontStyle.Regular, textMuted, 324, 18);
             lblHardwareHeader.TextAlign = ContentAlignment.MiddleRight;
             Controls.Add(lblHardwareHeader);
+
+            btnLangToggle = new PillButton
+            {
+                LabelText = I18n.En ? "VI" : "EN",
+                Location = new Point(S(448), S(12)),
+                Size = new Size(S(50), S(22)),
+                TextColor = accentCyan,
+                BorderColor = accentCyan,
+                FontSize = 7.9f,
+                Radius = S(6)
+            };
+            btnLangToggle.Click += (s, e) =>
+            {
+                I18n.Toggle();
+                ApplyLanguage();
+                ApplyGpuAvailabilityUI();
+                UpdateCustomInfoLabel(false);
+                RefreshAllStates();
+                SetStatus(true, I18n.T("✓ Đã chuyển sang Tiếng Việt.", "✓ Switched language to English."));
+            };
+            Controls.Add(btnLangToggle);
 
             // ===== 2 LIVE STATUS CARDS =====
             var cardCpuTop = new RoundedCard { Location = new Point(S(18), S(44)), Size = new Size(S(234), S(72)), Radius = S(10) };
             Controls.Add(cardCpuTop);
 
-            cardCpuTop.Controls.Add(MakeLabel("CPU HIỆN TẠI", 12, 7, 7.6f, FontStyle.Bold, textMuted));
+            lblCpuTopTitle = MakeLabel("CPU HIỆN TẠI", 12, 7, 7.6f, FontStyle.Bold, textMuted);
+            cardCpuTop.Controls.Add(lblCpuTopTitle);
             lblCpuGHz = MakeLabel("--- GHz", 11, 23, 15.2f, FontStyle.Bold, accentCyan, 140, 28);
             lblCpuLoad = MakeLabel("--%", 166, 30, 9.2f, FontStyle.Bold, textMuted, 56, 20);
             lblCpuLoad.TextAlign = ContentAlignment.MiddleRight;
-            lblCpuDetail = MakeLabel("Đang đọc...", 12, 50, 7.8f, FontStyle.Regular, textMuted, 210, 16);
+            lblCpuDetail = MakeLabel("...", 12, 50, 7.8f, FontStyle.Regular, textMuted, 210, 16);
             cardCpuTop.Controls.AddRange(new Control[] { lblCpuGHz, lblCpuLoad, lblCpuDetail });
 
             var cardGpuTop = new RoundedCard { Location = new Point(S(264), S(44)), Size = new Size(S(234), S(72)), Radius = S(10) };
@@ -1663,12 +1770,13 @@ namespace WinTuner
             btnMeasureGpu.Click += (s, e) => CheckGpuOnce();
             cardGpuTop.Controls.Add(btnMeasureGpu);
 
-            lblGpuBadge = MakeLabel("● Đang kiểm tra...", 12, 27, 9.4f, FontStyle.Bold, accentAmber, 212, 22);
-            lblGpuDetail = MakeLabel("Bấm 'Đo' để xem °C / MHz / W", 12, 50, 7.8f, FontStyle.Regular, textMuted, 212, 16);
+            lblGpuBadge = MakeLabel("● ...", 12, 27, 9.4f, FontStyle.Bold, accentAmber, 212, 22);
+            lblGpuDetail = MakeLabel("", 12, 50, 7.8f, FontStyle.Regular, textMuted, 212, 16);
             cardGpuTop.Controls.AddRange(new Control[] { lblGpuBadge, lblGpuDetail });
 
             // ===== SECTION 1: COMBO 1-CLICK =====
-            Controls.Add(MakeLabel("CHẾ ĐỘ NHANH (CẢ MÁY)", 20, 126, 8.0f, FontStyle.Bold, textMuted));
+            lblComboSection = MakeLabel("CHẾ ĐỘ NHANH (CẢ MÁY)", 20, 126, 8.0f, FontStyle.Bold, textMuted);
+            Controls.Add(lblComboSection);
 
             tileComboGame    = MakeTile("Chơi Game Mát", string.Format("~{0:0.0} GHz + GPU P3", baseGHz), 18,  144, 153, 48, fillGreen, accentGreen);
             tileComboOffice  = MakeTile("Office & Pin",  string.Format("~{0:0.0} GHz + Ngủ", coolGHz),    181, 144, 153, 48, fillCyan,  accentCyan);
@@ -1680,12 +1788,17 @@ namespace WinTuner
                 if (VfCurveManager.State == GpuSupportState.Ready)
                 {
                     var p3 = VfCurveManager.AutoPresets[2];
-                    ApplyGpuAutoProfile(3, true, string.Format("✓ Chơi Game Mát: CPU ~{0:0.0} GHz + GPU P3 ({1} mV · {2} MHz).", baseGHz, p3.TargetMv, p3.TargetMhz));
+                    ApplyGpuAutoProfile(3, true, string.Format(
+                        I18n.T("✓ Chơi Game Mát: CPU ~{0:0.0} GHz + GPU P3 ({1} mV · {2} MHz).",
+                               "✓ Cool Gaming active: CPU ~{0:0.0} GHz + GPU P3 ({1} mV · {2} MHz)."),
+                        baseGHz, p3.TargetMv, p3.TargetMhz));
                 }
                 else
                 {
                     RefreshAllStates();
-                    lblStatus.Text = string.Format("✓ Đã đặt CPU ~{0:0.0} GHz (chưa áp GPU vì: {1})", baseGHz, VfCurveManager.StateMessage);
+                    lblStatus.Text = string.Format(
+                        I18n.T("✓ Đã đặt CPU ~{0:0.0} GHz (GPU chưa sẵn sàng).",
+                               "✓ CPU set to ~{0:0.0} GHz (GPU tuning not ready yet)."), baseGHz);
                     lblStatus.ForeColor = accentAmber;
                 }
             };
@@ -1694,37 +1807,42 @@ namespace WinTuner
                 ApplyCpuPreset(80, 0, NativePower.OVERLAY_EFFICIENCY, true);
                 CloseAfterburner(true);
                 RefreshAllStates();
-                SetStatus(true, string.Format("✓ Đã bật Office & Pin: CPU ~{0:0.0} GHz + đóng Afterburner cho GPU ngủ.", coolGHz));
+                SetStatus(true, string.Format(
+                    I18n.T("✓ Đã bật Office & Pin: CPU ~{0:0.0} GHz + đóng Afterburner cho GPU ngủ.",
+                           "✓ Office & Battery active: CPU ~{0:0.0} GHz + Afterburner closed (GPU sleep)."), coolGHz));
             };
             tileComboDefault.Click += (s, e) =>
             {
                 ApplyCpuPreset(100, 2, NativePower.OVERLAY_PERFORMANCE, true);
                 CloseAfterburner(true);
                 RefreshAllStates();
-                SetStatus(true, "✓ Đã trả về Mặc định hãng: CPU Full Turbo + đóng Afterburner.");
+                SetStatus(true, I18n.T("✓ Đã trả về Mặc định hãng: CPU Full Turbo + đóng Afterburner.",
+                                       "✓ Restored Factory Default: CPU Full Turbo + Afterburner closed."));
             };
             Controls.AddRange(new Control[] { tileComboGame, tileComboOffice, tileComboDefault });
 
             // ===== SECTION 2: CPU =====
-            Controls.Add(MakeLabel("CPU — CHẾ ĐỘ XUNG NHỊP", 20, 202, 8.0f, FontStyle.Bold, textMuted));
+            lblCpuSection = MakeLabel("CPU — CHẾ ĐỘ XUNG NHỊP", 20, 202, 8.0f, FontStyle.Bold, textMuted);
+            Controls.Add(lblCpuSection);
 
             tileCpuOffice   = MakeTile("Siêu mát",      string.Format("~{0:0.0} GHz · Office", coolGHz),   18,  220, 234, 48, fillCyan, accentCyan);
             tileCpuGame     = MakeTile("Mát & Game",    string.Format("~{0:0.0} GHz · Tắt Boost", baseGHz), 264, 220, 234, 48, fillCyan, accentCyan);
             tileCpuBalanced = MakeTile("Cân bằng mát",  "Boost thông minh · Êm",                           18,  274, 234, 48, fillCyan, accentCyan);
             tileCpuFull     = MakeTile("Mặc định hãng", "Full Turbo · Gốc Windows",                        264, 274, 234, 48, fillAmber, accentAmber);
 
-            tileCpuOffice.Click   += (s, e) => { ApplyCpuPreset(80,  0, NativePower.OVERLAY_EFFICIENCY, false); SetStatus(true, string.Format("✓ CPU: Siêu mát (~{0:0.0} GHz). Tắt app vẫn giữ nguyên.", coolGHz)); };
-            tileCpuGame.Click     += (s, e) => { ApplyCpuPreset(100, 0, NativePower.OVERLAY_BALANCED,   false); SetStatus(true, string.Format("✓ CPU: Mát & Game (~{0:0.0} GHz, tắt Turbo Boost).", baseGHz)); };
-            tileCpuBalanced.Click += (s, e) => { ApplyCpuPreset(100, 3, NativePower.OVERLAY_EFFICIENCY, false); SetStatus(true, "✓ CPU: Cân bằng mát (Efficient Boost + Tiết kiệm điện)."); };
-            tileCpuFull.Click     += (s, e) => { ApplyCpuPreset(100, 2, NativePower.OVERLAY_PERFORMANCE,false); SetStatus(true, "✓ CPU: Mặc định hãng (Full Turbo)."); };
+            tileCpuOffice.Click   += (s, e) => { ApplyCpuPreset(80,  0, NativePower.OVERLAY_EFFICIENCY, false); SetStatus(true, string.Format(I18n.T("✓ CPU: Siêu mát (~{0:0.0} GHz). Tắt app vẫn giữ nguyên.", "✓ CPU: Ultra Cool (~{0:0.0} GHz). Persists after closing."), coolGHz)); };
+            tileCpuGame.Click     += (s, e) => { ApplyCpuPreset(100, 0, NativePower.OVERLAY_BALANCED,   false); SetStatus(true, string.Format(I18n.T("✓ CPU: Mát & Game (~{0:0.0} GHz, tắt Turbo Boost).", "✓ CPU: Cool & Gaming (~{0:0.0} GHz, Turbo Boost off)."), baseGHz)); };
+            tileCpuBalanced.Click += (s, e) => { ApplyCpuPreset(100, 3, NativePower.OVERLAY_EFFICIENCY, false); SetStatus(true, I18n.T("✓ CPU: Cân bằng mát (Efficient Boost + Tiết kiệm điện).", "✓ CPU: Balanced Cool (Efficient Boost + Power Efficiency).")); };
+            tileCpuFull.Click     += (s, e) => { ApplyCpuPreset(100, 2, NativePower.OVERLAY_PERFORMANCE,false); SetStatus(true, I18n.T("✓ CPU: Mặc định hãng (Full Turbo).", "✓ CPU: Factory Default (Full Turbo).")); };
 
             Controls.AddRange(new Control[] { tileCpuOffice, tileCpuGame, tileCpuBalanced, tileCpuFull });
 
             // ===== SECTION 3: GPU — AUTO 5 PROFILES + MANUAL UV/OC =====
-            lblGpuSectionTitle = MakeLabel("GPU — 5 PROFILE TỰ ĐỘNG (" + HardwareInfo.GpuName + ")", 20, 334, 8.0f, FontStyle.Bold, textMuted, 360, 16);
+            lblGpuSectionTitle = MakeLabel("GPU — 5 PROFILE TỰ ĐỘNG (" + HardwareInfo.GpuName + ")", 20, 334, 8.0f, FontStyle.Bold, textMuted, 355, 16);
             Controls.Add(lblGpuSectionTitle);
 
-            lnkOpenAb = MakeLabel("Mở Afterburner ↗", 392, 333, 8.0f, FontStyle.Bold, accentCyan);
+            lnkOpenAb = MakeLabel("Mở Afterburner ↗", 380, 333, 8.0f, FontStyle.Bold, accentCyan, 118, 16);
+            lnkOpenAb.TextAlign = ContentAlignment.MiddleRight;
             lnkOpenAb.Cursor = Cursors.Hand;
             lnkOpenAb.Click += (s, e) => OpenAfterburnerUi();
             Controls.Add(lnkOpenAb);
@@ -1755,8 +1873,9 @@ namespace WinTuner
             };
             Controls.Add(cardCustomGpu);
 
-            cardCustomGpu.Controls.Add(MakeLabel("CHỈNH TAY UV / OC", 12, 8, 7.8f, FontStyle.Bold, accentPurple));
-            lblCustomInfo = MakeLabel("Đang đọc bảng VF gốc...", 132, 8, 7.8f, FontStyle.Bold, accentGreen, 336, 16);
+            lblCustomTitle = MakeLabel("CHỈNH TAY UV / OC", 12, 8, 7.8f, FontStyle.Bold, accentPurple);
+            cardCustomGpu.Controls.Add(lblCustomTitle);
+            lblCustomInfo = MakeLabel("...", 132, 8, 7.8f, FontStyle.Bold, accentGreen, 336, 16);
             lblCustomInfo.TextAlign = ContentAlignment.MiddleRight;
             cardCustomGpu.Controls.Add(lblCustomInfo);
 
@@ -1823,16 +1942,16 @@ namespace WinTuner
             btnApplyCustom.Click += (s, e) => ApplyCustomGpuCurve();
             cardCustomGpu.Controls.Add(btnApplyCustom);
 
-            AddQuickOffsetButton("Gốc +0",     0,   12,  60, 54);
-            AddQuickOffsetButton("+120 Êm",    120, 72,  60, 68);
-            AddQuickOffsetButton("+150 Chuẩn", 150, 146, 60, 74);
-            AddQuickOffsetButton("+180 Mạnh",  180, 226, 60, 72);
+            btnQuickOffsets[0] = AddQuickOffsetButton("Gốc +0",     0,   12,  60, 56);
+            btnQuickOffsets[1] = AddQuickOffsetButton("+120 Êm",    120, 74,  60, 66);
+            btnQuickOffsets[2] = AddQuickOffsetButton("+150 Chuẩn", 150, 146, 60, 74);
+            btnQuickOffsets[3] = AddQuickOffsetButton("+180 Mạnh",  180, 226, 60, 72);
 
-            var lblCustomNote = MakeLabel("Giữ nguyên 5P gốc", 302, 63, 7.5f, FontStyle.Regular, textMuted, 166, 16);
+            lblCustomNote = MakeLabel("Giữ nguyên 5P gốc", 302, 63, 7.5f, FontStyle.Regular, textMuted, 166, 16);
             lblCustomNote.TextAlign = ContentAlignment.MiddleRight;
             cardCustomGpu.Controls.Add(lblCustomNote);
 
-            // ===== GPU WARNING BANNER (Covers GPU area cleanly if Afterburner missing / No NVIDIA / No Defaults) =====
+            // ===== GPU WARNING BANNER =====
             cardGpuWarning = new RoundedCard
             {
                 Location = new Point(S(18), S(352)),
@@ -1844,7 +1963,7 @@ namespace WinTuner
             };
             Controls.Add(cardGpuWarning);
 
-            lblWarnTitle = MakeLabel("⚠ Chưa tìm thấy MSI Afterburner", 18, 18, 10.6f, FontStyle.Bold, accentAmber, 444, 24);
+            lblWarnTitle = MakeLabel("", 18, 18, 10.6f, FontStyle.Bold, accentAmber, 444, 24);
             lblWarnDesc  = MakeLabel("", 18, 48, 8.6f, FontStyle.Regular, textWhite, 444, 82);
             btnWarnAction = new PillButton
             {
@@ -1889,9 +2008,10 @@ namespace WinTuner
             cardGpuWarning.Controls.AddRange(new Control[] { lblWarnTitle, lblWarnDesc, btnWarnAction, btnWarnBrowse, btnWarnRecheck });
 
             // ===== SECTION 4: NETWORK & DNS =====
-            Controls.Add(MakeLabel("MẠNG & DNS — WI-FI · LAN · USB", 20, 562, 8.0f, FontStyle.Bold, textMuted));
+            lblDnsSection = MakeLabel("MẠNG & DNS — WI-FI · LAN · USB", 20, 562, 8.0f, FontStyle.Bold, textMuted);
+            Controls.Add(lblDnsSection);
 
-            lblDnsBadge = MakeLabel("● Đang kiểm tra...", 252, 561, 8.0f, FontStyle.Bold, textMuted, 246, 18);
+            lblDnsBadge = MakeLabel("● ...", 252, 561, 8.0f, FontStyle.Bold, textMuted, 246, 18);
             lblDnsBadge.TextAlign = ContentAlignment.MiddleRight;
             Controls.Add(lblDnsBadge);
 
@@ -1979,7 +2099,8 @@ namespace WinTuner
             };
             Controls.Add(cardAdvanced);
 
-            cardAdvanced.Controls.Add(MakeLabel("Giới hạn % CPU (99% = Xung gốc · 80% = Rất mát · 100% = Mở):", 12, 10, 8.0f, FontStyle.Regular, textMuted));
+            lblAdvPctHelp = MakeLabel("", 12, 10, 8.0f, FontStyle.Regular, textMuted);
+            cardAdvanced.Controls.Add(lblAdvPctHelp);
 
             sliderPct = new TrackBar
             {
@@ -1998,7 +2119,7 @@ namespace WinTuner
             lblSliderVal = MakeLabel("100%", 310, 34, 11.5f, FontStyle.Bold, accentCyan, 56, 24);
             cardAdvanced.Controls.Add(lblSliderVal);
 
-            var btnApplyPct = new PillButton
+            btnApplyPct = new PillButton
             {
                 LabelText = "Áp dụng",
                 Location = new Point(S(378), S(31)),
@@ -2013,11 +2134,14 @@ namespace WinTuner
             {
                 bool ok = NativePower.WriteThrottleMax((uint)sliderPct.Value, chkDC.Checked);
                 RefreshAllStates();
-                SetStatus(ok, ok ? string.Format("✓ Đã đặt CPU Max = {0}%.", sliderPct.Value) : "✗ Lỗi đặt CPU Max.");
+                SetStatus(ok, ok
+                    ? string.Format(I18n.T("✓ Đã đặt CPU Max = {0}%.", "✓ Set CPU Max State = {0}%."), sliderPct.Value)
+                    : I18n.T("✗ Lỗi đặt CPU Max.", "✗ Failed to set CPU Max."));
             };
             cardAdvanced.Controls.Add(btnApplyPct);
 
-            cardAdvanced.Controls.Add(MakeLabel("Turbo Boost:", 12, 82, 8.5f, FontStyle.Regular, textMuted));
+            lblAdvBoost = MakeLabel("Turbo Boost:", 12, 82, 8.5f, FontStyle.Regular, textMuted);
+            cardAdvanced.Controls.Add(lblAdvBoost);
             cmbBoost = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
@@ -2036,11 +2160,12 @@ namespace WinTuner
                 bool ok = NativePower.WriteBoostMode(mode, chkDC.Checked);
                 ActiveControl = dummyFocus;
                 RefreshAllStates();
-                SetStatus(ok, ok ? ("✓ Turbo Boost → " + BoostLabels[mode]) : "✗ Lỗi đổi Turbo Boost.");
+                SetStatus(ok, ok ? ("✓ Turbo Boost → " + BoostLabels[mode]) : I18n.T("✗ Lỗi đổi Turbo Boost.", "✗ Failed to change Turbo Boost."));
             };
             cardAdvanced.Controls.Add(cmbBoost);
 
-            cardAdvanced.Controls.Add(MakeLabel("Nguồn Win:", 12, 116, 8.5f, FontStyle.Regular, textMuted));
+            lblAdvOverlay = MakeLabel("Nguồn Win:", 12, 116, 8.5f, FontStyle.Regular, textMuted);
+            cardAdvanced.Controls.Add(lblAdvOverlay);
             cmbOverlay = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
@@ -2061,7 +2186,9 @@ namespace WinTuner
                 bool ok = NativePower.SetOverlay(target);
                 ActiveControl = dummyFocus;
                 RefreshAllStates();
-                SetStatus(ok, ok ? ("✓ Nguồn Windows → " + OverlayLabels[cmbOverlay.SelectedIndex]) : "✗ Lỗi đổi Nguồn Windows.");
+                SetStatus(ok, ok
+                    ? (I18n.T("✓ Nguồn Windows → ", "✓ Windows Power → ") + OverlayLabels[cmbOverlay.SelectedIndex])
+                    : I18n.T("✗ Lỗi đổi Nguồn Windows.", "✗ Failed to change Windows Power."));
             };
             cardAdvanced.Controls.Add(cmbOverlay);
 
@@ -2078,8 +2205,95 @@ namespace WinTuner
             cardAdvanced.Controls.Add(chkDC);
 
             // Footer status
-            lblStatus = MakeLabel("Tự động nhận diện phần cứng · Nút viền sáng + ✓ là chế độ đang chạy.", 20, 676, 8.0f, FontStyle.Regular, textMuted, 478, 18);
+            lblStatus = MakeLabel("", 20, 676, 8.0f, FontStyle.Regular, textMuted, 478, 18);
             Controls.Add(lblStatus);
+            UpdateFormLayout();
+        }
+
+        private void ApplyLanguage()
+        {
+            double baseGHz = HardwareInfo.CpuBaseMhz / 1000.0;
+            double coolGHz = baseGHz * 0.80;
+
+            btnLangToggle.LabelText = I18n.En ? "🌐 VI" : "🌐 EN";
+            btnLangToggle.Invalidate();
+
+            lblCpuTopTitle.Text = I18n.T("CPU HIỆN TẠI", "CPU LIVE");
+            btnMeasureGpu.LabelText = I18n.T("Đo", "Check");
+            btnMeasureGpu.Invalidate();
+            if (VfCurveManager.State == GpuSupportState.Ready && (string.IsNullOrEmpty(lblGpuDetail.Text) || lblGpuDetail.Text.Contains("°C / MHz")))
+                lblGpuDetail.Text = I18n.T("Bấm 'Đo' để xem °C / MHz / W", "Click 'Check' for °C / MHz / W");
+
+            lblComboSection.Text = I18n.T("CHẾ ĐỘ NHANH (CẢ MÁY)", "QUICK PRESETS (SYSTEM)");
+            tileComboGame.Title       = I18n.T("Chơi Game Mát", "Cool Gaming");
+            tileComboGame.Subtitle    = string.Format("~{0:0.0} GHz + GPU P3", baseGHz);
+            tileComboOffice.Title     = I18n.T("Office & Pin", "Office & Battery");
+            tileComboOffice.Subtitle  = string.Format(I18n.T("~{0:0.0} GHz + Ngủ", "~{0:0.0} GHz + Sleep"), coolGHz);
+            tileComboDefault.Title    = I18n.T("Mặc định hãng", "Factory Default");
+            tileComboDefault.Subtitle = I18n.T("Full CPU + Ngủ GPU", "Full CPU + Sleep GPU");
+            tileComboGame.Invalidate(); tileComboOffice.Invalidate(); tileComboDefault.Invalidate();
+
+            lblCpuSection.Text = I18n.T("CPU — CHẾ ĐỘ XUNG NHỊP", "CPU — CLOCK MODES");
+            tileCpuOffice.Title      = I18n.T("Siêu mát", "Ultra Cool");
+            tileCpuOffice.Subtitle   = string.Format("~{0:0.0} GHz · Office", coolGHz);
+            tileCpuGame.Title        = I18n.T("Mát & Game", "Cool & Gaming");
+            tileCpuGame.Subtitle     = string.Format(I18n.T("~{0:0.0} GHz · Tắt Boost", "~{0:0.0} GHz · No Boost"), baseGHz);
+            tileCpuBalanced.Title    = I18n.T("Cân bằng mát", "Balanced Cool");
+            tileCpuBalanced.Subtitle = I18n.T("Boost thông minh · Êm", "Smart Boost · Quiet");
+            tileCpuFull.Title        = I18n.T("Mặc định hãng", "Factory Default");
+            tileCpuFull.Subtitle     = I18n.T("Full Turbo · Gốc Windows", "Full Turbo · Stock");
+            tileCpuOffice.Invalidate(); tileCpuGame.Invalidate(); tileCpuBalanced.Invalidate(); tileCpuFull.Invalidate();
+
+            lblGpuSectionTitle.Text = I18n.T("GPU — 5 PROFILE TỰ ĐỘNG (", "GPU — 5 AUTO PROFILES (") + HardwareInfo.GpuName + ")";
+            lnkOpenAb.Text = I18n.T("Mở Afterburner ↗", "Open Afterburner ↗");
+            tileGpuSleep.Title    = I18n.T("Tắt / Ngủ GPU", "Stop / Sleep GPU");
+            tileGpuSleep.Subtitle = I18n.T("Đóng MSI Afterburner", "Close MSI Afterburner");
+            tileGpuSleep.Invalidate();
+
+            lblCustomTitle.Text = I18n.T("CHỈNH TAY UV / OC", "MANUAL UV / OC");
+            btnApplyCustom.LabelText = I18n.T("Áp dụng UV/OC", "Apply UV/OC");
+            btnApplyCustom.Invalidate();
+            btnQuickOffsets[0].LabelText = I18n.T("Gốc +0", "Stock +0");
+            btnQuickOffsets[1].LabelText = I18n.T("+120 Êm", "+120 Safe");
+            btnQuickOffsets[2].LabelText = I18n.T("+150 Chuẩn", "+150 Sweet");
+            btnQuickOffsets[3].LabelText = I18n.T("+180 Mạnh", "+180 High");
+            foreach (var b in btnQuickOffsets) b.Invalidate();
+            lblCustomNote.Text = I18n.T("Giữ nguyên 5P gốc", "Keeps 5 defaults");
+
+            lblDnsSection.Text = I18n.T("MẠNG & DNS — WI-FI · LAN · USB", "NETWORK & DNS — WI-FI · LAN · USB");
+            int prevDns = Math.Max(0, cmbDns.SelectedIndex);
+            cmbDns.Items.Clear();
+            foreach (var pr in DnsHelper.Presets) cmbDns.Items.Add(pr.Label);
+            cmbDns.SelectedIndex = Math.Min(prevDns, cmbDns.Items.Count - 1);
+            btnApplyDns.LabelText = I18n.T("Áp dụng", "Apply");
+            btnResetDns.LabelText = I18n.T("Mặc định ISP", "Default ISP");
+            btnApplyDns.Invalidate(); btnResetDns.Invalidate();
+
+            btnTestCpu.LabelText = testingLoad ? I18n.T("Đang đo 2s...", "Testing 2s...") : I18n.T("Test tải CPU 2s", "Test CPU Load 2s");
+            btnTestCpu.Invalidate();
+
+            lblAdvPctHelp.Text = I18n.T("Giới hạn % CPU (99% = Xung gốc · 80% = Rất mát · 100% = Mở):",
+                                        "CPU Max State % (99% = Base clock · 80% = Ultra cool · 100% = Unlocked):");
+            btnApplyPct.LabelText = I18n.T("Áp dụng", "Apply");
+            btnApplyPct.Invalidate();
+            lblAdvOverlay.Text = I18n.T("Nguồn Win:", "Win Power:");
+            chkDC.Text = I18n.T("Áp dụng cho cả khi dùng pin (DC)", "Apply on battery (DC) too");
+
+            suppressEvents = true;
+            int prevBoost = cmbBoost.SelectedIndex;
+            cmbBoost.Items.Clear();
+            cmbBoost.Items.AddRange(BoostLabels);
+            if (prevBoost >= 0 && prevBoost < cmbBoost.Items.Count) cmbBoost.SelectedIndex = prevBoost;
+
+            int prevOv = cmbOverlay.SelectedIndex;
+            cmbOverlay.Items.Clear();
+            cmbOverlay.Items.AddRange(OverlayLabels);
+            if (prevOv >= 0 && prevOv < cmbOverlay.Items.Count) cmbOverlay.SelectedIndex = prevOv;
+            suppressEvents = false;
+
+            if (string.IsNullOrEmpty(lblStatus.Text))
+                lblStatus.Text = I18n.T("Tự động nhận diện phần cứng · Nút viền sáng + ✓ là chế độ đang chạy.",
+                                        "Auto hardware detection · Highlighted + ✓ tile is currently active.");
             UpdateFormLayout();
         }
 
@@ -2119,51 +2333,68 @@ namespace WinTuner
                 {
                     cardGpuWarning.FillColor = Color.FromArgb(40, 28, 18);
                     cardGpuWarning.BorderColor = accentAmber;
-                    lblWarnTitle.Text = "⚠ Chưa tìm thấy MSI Afterburner";
+                    lblWarnTitle.Text = I18n.T("⚠ Chưa tìm thấy MSI Afterburner", "⚠ MSI Afterburner Not Found");
                     lblWarnTitle.ForeColor = accentAmber;
                     lblWarnDesc.Text = string.Format(
-                        "Đã nhận diện GPU {0}, nhưng chưa thấy MSI Afterburner trên máy.\n" +
-                        "• Nếu chưa cài: bấm 'Tải Afterburner ↗' rồi cài đặt.\n" +
-                        "• Nếu đã cài ở thư mục khác / Portable: bấm 'Chọn file .exe...' để chỉ tới MSIAfterburner.exe.",
+                        I18n.T(
+                            "Đã nhận diện GPU {0}, nhưng chưa thấy MSI Afterburner trên máy.\n" +
+                            "• Nếu chưa cài: bấm 'Tải Afterburner ↗' rồi cài đặt.\n" +
+                            "• Nếu đã cài ở thư mục khác / Portable: bấm 'Chọn file .exe...' để chỉ tới MSIAfterburner.exe.",
+                            "Detected GPU {0}, but MSI Afterburner was not found.\n" +
+                            "• Not installed yet: click 'Download Afterburner ↗' to install.\n" +
+                            "• Portable / custom folder: click 'Browse .exe...' to select MSIAfterburner.exe."),
                         HardwareInfo.GpuName);
                     btnWarnAction.Visible = true;
-                    btnWarnAction.LabelText = "Tải Afterburner ↗";
+                    btnWarnAction.LabelText = I18n.T("Tải Afterburner ↗", "Download Afterburner ↗");
                     btnWarnBrowse.Visible = true;
+                    btnWarnBrowse.LabelText = I18n.T("📂 Chọn file .exe...", "📂 Browse .exe...");
                     btnWarnRecheck.Visible = true;
+                    btnWarnRecheck.LabelText = I18n.T("↻ Kiểm tra", "↻ Recheck");
                     btnWarnRecheck.Location = new Point(S(354), S(142));
                 }
                 else if (VfCurveManager.State == GpuSupportState.MissingDefaultsCurve)
                 {
                     cardGpuWarning.FillColor = Color.FromArgb(40, 28, 18);
                     cardGpuWarning.BorderColor = accentAmber;
-                    lblWarnTitle.Text = "⚠ Chưa có dữ liệu đường cong VF trong Afterburner";
+                    lblWarnTitle.Text = I18n.T("⚠ Chưa có dữ liệu đường cong VF trong Afterburner", "⚠ Stock VF Curve Not Exported Yet");
                     lblWarnTitle.ForeColor = accentAmber;
                     lblWarnDesc.Text = string.Format(
-                        "Đã thấy Afterburner tại: {0}\n" +
-                        "Khởi tạo bảng VF (chỉ làm 1 lần): bấm 'Mở Afterburner ↗' → bấm Ctrl+F (Curve Editor) → kéo nhẹ 1 chấm bất kỳ → bấm Apply (✓) rồi bấm Lưu (💾) vào ô số 1 → bấm '↻ Kiểm tra'.",
+                        I18n.T(
+                            "Đã thấy Afterburner tại: {0}\n" +
+                            "Khởi tạo bảng VF (chỉ làm 1 lần): bấm 'Mở Afterburner ↗' → bấm Ctrl+F (Curve Editor) → kéo nhẹ 1 chấm bất kỳ → bấm Apply (✓) rồi bấm Lưu (💾) vào ô số 1 → bấm '↻ Kiểm tra'.",
+                            "Found Afterburner at: {0}\n" +
+                            "One-time VF init: click 'Open Afterburner ↗' → press Ctrl+F (Curve Editor) → nudge any dot slightly → click Apply (✓) & Save (💾) to Profile 1 → click '↻ Recheck'."),
                         HardwareInfo.AfterburnerDir ?? "");
                     btnWarnAction.Visible = true;
-                    btnWarnAction.LabelText = "Mở Afterburner ↗";
+                    btnWarnAction.LabelText = I18n.T("Mở Afterburner ↗", "Open Afterburner ↗");
                     btnWarnBrowse.Visible = true;
+                    btnWarnBrowse.LabelText = I18n.T("📂 Chọn file .exe...", "📂 Browse .exe...");
                     btnWarnRecheck.Visible = true;
+                    btnWarnRecheck.LabelText = I18n.T("↻ Kiểm tra", "↻ Recheck");
                     btnWarnRecheck.Location = new Point(S(354), S(142));
                 }
                 else
                 {
                     cardGpuWarning.FillColor = Color.FromArgb(24, 28, 37);
                     cardGpuWarning.BorderColor = Color.FromArgb(56, 66, 86);
-                    lblWarnTitle.Text = "ℹ Không phát hiện GPU rời NVIDIA";
+                    lblWarnTitle.Text = I18n.T("ℹ Không phát hiện GPU rời NVIDIA", "ℹ No NVIDIA Discrete GPU Detected");
                     lblWarnTitle.ForeColor = accentCyan;
                     lblWarnDesc.Text = string.Format(
-                        "Máy đang dùng: {0}.\n" +
-                        "Tính năng Undervolt / OC đường cong VF hiện chỉ hỗ trợ GPU NVIDIA (RTX/GTX) qua MSI Afterburner.\n" +
-                        "Bạn vẫn có thể dùng đầy đủ các tính năng chỉnh CPU và Mạng/DNS ở trên & dưới.",
+                        I18n.T(
+                            "Máy đang dùng: {0}.\n" +
+                            "Tính năng Undervolt / OC đường cong VF hiện chỉ hỗ trợ GPU NVIDIA (RTX/GTX) qua MSI Afterburner.\n" +
+                            "Bạn vẫn có thể dùng đầy đủ các tính năng chỉnh CPU và Mạng/DNS ở trên & dưới.",
+                            "Detected GPU: {0}.\n" +
+                            "VF Curve Undervolt / OC currently supports NVIDIA GPUs (RTX/GTX) via MSI Afterburner.\n" +
+                            "CPU clock tuning and Network/DNS controls remain fully available."),
                         HardwareInfo.GpuName);
                     btnWarnAction.Visible = false;
                     btnWarnBrowse.Visible = false;
                     btnWarnRecheck.Visible = true;
+                    btnWarnRecheck.LabelText = I18n.T("↻ Kiểm tra", "↻ Recheck");
                     btnWarnRecheck.Location = new Point(S(18), S(142));
                 }
+                btnWarnAction.Invalidate(); btnWarnBrowse.Invalidate(); btnWarnRecheck.Invalidate();
                 cardGpuWarning.Invalidate();
             }
         }
@@ -2172,7 +2403,7 @@ namespace WinTuner
         {
             using (var ofd = new OpenFileDialog())
             {
-                ofd.Title = "Chọn file MSIAfterburner.exe";
+                ofd.Title = I18n.T("Chọn file MSIAfterburner.exe", "Select MSIAfterburner.exe");
                 ofd.Filter = "MSI Afterburner (MSIAfterburner.exe)|MSIAfterburner.exe|Executable (*.exe)|*.exe";
                 ofd.FileName = "MSIAfterburner.exe";
                 ofd.CheckFileExists = true;
@@ -2181,7 +2412,7 @@ namespace WinTuner
                     string picked = ofd.FileName;
                     if (!File.Exists(picked))
                     {
-                        SetStatus(false, "✗ File không tồn tại.");
+                        SetStatus(false, I18n.T("✗ File không tồn tại.", "✗ File does not exist."));
                         return;
                     }
                     HardwareInfo.SaveCustomAfterburnerPath(picked);
@@ -2197,9 +2428,10 @@ namespace WinTuner
                 try
                 {
                     Process.Start(new ProcessStartInfo { FileName = AfterburnerDownloadUrl, UseShellExecute = true });
-                    SetStatus(true, "Đã mở trang tải chính chủ MSI Afterburner. Cài xong bạn bấm 'Kiểm tra lại'.");
+                    SetStatus(true, I18n.T("Đã mở trang tải chính chủ MSI Afterburner. Cài xong bạn bấm 'Kiểm tra'.",
+                                           "Opened official MSI Afterburner download page. Click 'Recheck' after installing."));
                 }
-                catch (Exception ex) { SetStatus(false, "✗ Không mở được trình duyệt: " + ex.Message); }
+                catch (Exception ex) { SetStatus(false, I18n.T("✗ Không mở được trình duyệt: ", "✗ Failed to open browser: ") + ex.Message); }
             }
             else if (VfCurveManager.State == GpuSupportState.MissingDefaultsCurve)
             {
@@ -2215,7 +2447,8 @@ namespace WinTuner
             LoadSavedCustomInputs();
             RefreshAllStates();
             if (VfCurveManager.State == GpuSupportState.Ready)
-                SetStatus(true, "✓ Đã nhận diện MSI Afterburner & bảng VF gốc — sẵn sàng Undervolt / OC!");
+                SetStatus(true, I18n.T("✓ Đã nhận diện MSI Afterburner & bảng VF gốc — sẵn sàng Undervolt / OC!",
+                                       "✓ MSI Afterburner & stock VF curve detected — ready for GPU UV/OC!"));
             else
             {
                 lblStatus.Text = "⚠ " + VfCurveManager.StateMessage;
@@ -2223,7 +2456,7 @@ namespace WinTuner
             }
         }
 
-        private void AddQuickOffsetButton(string label, int offset, int x, int y, int w)
+        private PillButton AddQuickOffsetButton(string label, int offset, int x, int y, int w)
         {
             var btn = new PillButton
             {
@@ -2248,6 +2481,7 @@ namespace WinTuner
                 UpdateCustomInfoLabel(false);
             };
             cardCustomGpu.Controls.Add(btn);
+            return btn;
         }
 
         private int GetSelectedCustomMv()
@@ -2296,15 +2530,18 @@ namespace WinTuner
 
             string tag;
             Color col;
-            if (off <= 0)        { tag = "Hạ xung / Mát"; col = accentCyan; }
-            else if (off <= 165) { tag = "An toàn"; col = accentGreen; }
-            else if (off <= 240) { tag = "OC khá cao"; col = accentCyan; }
-            else if (off <= 315) { tag = "Cao · cần test"; col = accentAmber; }
-            else                 { tag = "Rất cao · dễ crash!"; col = accentRed; }
+            if (off <= 0)        { tag = I18n.T("Hạ xung / Mát", "Underclock / Cool"); col = accentCyan; }
+            else if (off <= 165) { tag = I18n.T("An toàn", "Safe"); col = accentGreen; }
+            else if (off <= 240) { tag = I18n.T("OC khá cao", "Moderate OC"); col = accentCyan; }
+            else if (off <= 315) { tag = I18n.T("Cao · cần test", "High · test"); col = accentAmber; }
+            else                 { tag = I18n.T("Rất cao · dễ crash!", "Very high · risky!"); col = accentRed; }
 
             int mem = (int)numCustomMem.Value;
             string memTxt = mem != 0 ? string.Format(" · VRAM {0:+#;-#;0}", mem) : "";
-            lblCustomInfo.Text = string.Format("Gốc {0}mV: {1} MHz → {2:+#;-#;0} MHz{3} ({4})", mv, stock, off, memTxt, tag);
+            lblCustomInfo.Text = string.Format(
+                I18n.T("Gốc {0}mV: {1} MHz → {2:+#;-#;0} MHz{3} ({4})",
+                       "Stock {0}mV: {1} MHz → {2:+#;-#;0} MHz{3} ({4})"),
+                mv, stock, off, memTxt, tag);
             lblCustomInfo.ForeColor = col;
         }
 
@@ -2313,7 +2550,7 @@ namespace WinTuner
             if (advancedOpen)
             {
                 cardAdvanced.Visible = true;
-                btnAdvToggle.LabelText = "⚙ Ẩn tinh chỉnh CPU nâng cao ▴";
+                btnAdvToggle.LabelText = I18n.T("⚙ Ẩn tinh chỉnh CPU nâng cao ▴", "⚙ Hide Advanced CPU Tuning ▴");
                 btnAdvToggle.Invalidate();
                 lblStatus.Location = new Point(S(20), S(858));
                 ClientSize = new Size(S(BaseWidth), S(ExpandedHeight - 12));
@@ -2321,7 +2558,7 @@ namespace WinTuner
             else
             {
                 cardAdvanced.Visible = false;
-                btnAdvToggle.LabelText = "⚙ Tinh chỉnh CPU nâng cao ▾";
+                btnAdvToggle.LabelText = I18n.T("⚙ Tinh chỉnh CPU nâng cao ▾", "⚙ Advanced CPU Tuning ▾");
                 btnAdvToggle.Invalidate();
                 lblStatus.Location = new Point(S(20), S(676));
                 ClientSize = new Size(S(BaseWidth), S(CompactHeight - 4));
@@ -2401,8 +2638,8 @@ namespace WinTuner
             NativePower.ReadValue(NativePower.PERFBOOSTMODE, out bAc, out bDc);
             Guid ov = NativePower.GetOverlay();
 
-            string ovShort = ov == NativePower.OVERLAY_EFFICIENCY ? "Tiết kiệm"
-                           : ov == NativePower.OVERLAY_PERFORMANCE ? "Hiệu năng" : "Cân bằng";
+            string ovShort = ov == NativePower.OVERLAY_EFFICIENCY ? I18n.T("Tiết kiệm", "Efficiency")
+                           : ov == NativePower.OVERLAY_PERFORMANCE ? I18n.T("Hiệu năng", "Performance") : I18n.T("Cân bằng", "Balanced");
             lblCpuDetail.Text = string.Format("{0}%  ·  Boost {1}  ·  {2}", thAc, bAc, ovShort);
 
             bool isCpuOffice   = (thAc <= 85 && bAc == 0);
@@ -2459,31 +2696,31 @@ namespace WinTuner
                     }
                     else
                     {
-                        lblGpuBadge.Text = "● Afterburner đang chạy";
+                        lblGpuBadge.Text = I18n.T("● Afterburner đang chạy", "● Afterburner running");
                         lblGpuBadge.ForeColor = accentGreen;
                     }
                 }
                 else
                 {
-                    lblGpuBadge.Text = "● Đang ngủ (Office)";
+                    lblGpuBadge.Text = I18n.T("● Đang ngủ (Office)", "● Sleeping (Office)");
                     lblGpuBadge.ForeColor = accentAmber;
                 }
             }
             else if (VfCurveManager.State == GpuSupportState.AfterburnerMissing)
             {
-                lblGpuBadge.Text = "⚠ Thiếu Afterburner";
+                lblGpuBadge.Text = I18n.T("⚠ Thiếu Afterburner", "⚠ Missing Afterburner");
                 lblGpuBadge.ForeColor = accentAmber;
-                lblGpuDetail.Text = "Cài Afterburner để UV/OC GPU";
+                lblGpuDetail.Text = I18n.T("Cài Afterburner để UV/OC GPU", "Install Afterburner for GPU UV/OC");
             }
             else if (VfCurveManager.State == GpuSupportState.MissingDefaultsCurve)
             {
-                lblGpuBadge.Text = "⚠ Chưa có bảng VF gốc";
+                lblGpuBadge.Text = I18n.T("⚠ Chưa có bảng VF gốc", "⚠ Missing VF Curve");
                 lblGpuBadge.ForeColor = accentAmber;
-                lblGpuDetail.Text = "Mở Afterburner → Ctrl+F → Lưu ô 1";
+                lblGpuDetail.Text = I18n.T("Mở Afterburner → Ctrl+F → Lưu ô 1", "Open Afterburner → Ctrl+F → Save #1");
             }
             else
             {
-                lblGpuBadge.Text = "● Không có GPU NVIDIA";
+                lblGpuBadge.Text = I18n.T("● Không có GPU NVIDIA", "● No NVIDIA GPU");
                 lblGpuBadge.ForeColor = textMuted;
                 lblGpuDetail.Text = HardwareInfo.GpuName;
             }
@@ -2527,7 +2764,7 @@ namespace WinTuner
         {
             if (gpuBusy || VfCurveManager.State != GpuSupportState.Ready) return;
             gpuBusy = true;
-            lblStatus.Text = string.Format("Đang nạp GPU Profile {0}...", num);
+            lblStatus.Text = string.Format(I18n.T("Đang nạp GPU Profile {0}...", "Applying GPU Profile {0}..."), num);
             lblStatus.ForeColor = accentCyan;
 
             bool needsRewrite = (ReadRegInt("PresetSchemaVersion", 0) != PresetSchemaVersion) ||
@@ -2570,7 +2807,7 @@ namespace WinTuner
                         RefreshAllStates();
                         if (err != null)
                         {
-                            SetStatus(false, "✗ Lỗi nạp GPU Profile: " + err);
+                            SetStatus(false, I18n.T("✗ Lỗi nạp GPU Profile: ", "✗ Failed to apply GPU Profile: ") + err);
                         }
                         else if (!string.IsNullOrEmpty(customSuccessMsg))
                         {
@@ -2579,7 +2816,10 @@ namespace WinTuner
                         else if (!silent)
                         {
                             var pr = VfCurveManager.AutoPresets[num - 1];
-                            SetStatus(true, string.Format("✓ Đã bật {0} ({1} mV · {2} MHz) — Afterburner thu nhỏ dưới khay.", pr.Name, pr.TargetMv, pr.TargetMhz));
+                            SetStatus(true, string.Format(
+                                I18n.T("✓ Đã bật {0} ({1} mV · {2} MHz) — Afterburner thu nhỏ dưới khay.",
+                                       "✓ Applied {0} ({1} mV · {2} MHz) — Afterburner minimized to tray."),
+                                pr.Name, pr.TargetMv, pr.TargetMhz));
                         }
                     }));
                 }
@@ -2596,7 +2836,7 @@ namespace WinTuner
 
             gpuBusy = true;
             btnApplyCustom.Enabled = false;
-            lblStatus.Text = string.Format("Đang dựng đường cong tùy chỉnh {0} mV · {1} MHz...", mv, mhz);
+            lblStatus.Text = string.Format(I18n.T("Đang dựng đường cong tùy chỉnh {0} mV · {1} MHz...", "Building custom curve {0} mV · {1} MHz..."), mv, mhz);
             lblStatus.ForeColor = accentPurple;
 
             ThreadPool.QueueUserWorkItem(_ =>
@@ -2632,12 +2872,15 @@ namespace WinTuner
                         RefreshAllStates();
                         if (err != null)
                         {
-                            SetStatus(false, "✗ Lỗi áp dụng chỉnh tay: " + err);
+                            SetStatus(false, I18n.T("✗ Lỗi áp dụng chỉnh tay: ", "✗ Failed to apply custom curve: ") + err);
                         }
                         else
                         {
                             string mTxt = mem != 0 ? string.Format(" · VRAM {0:+#;-#;0}", mem) : "";
-                            lblStatus.Text = string.Format("✓ Đã ép tùy chỉnh: {0} mV · {1} MHz ({2:+#;-#;0} MHz){3}.", actualMv, mhz, offMhz, mTxt);
+                            lblStatus.Text = string.Format(
+                                I18n.T("✓ Đã ép tùy chỉnh: {0} mV · {1} MHz ({2:+#;-#;0} MHz){3}.",
+                                       "✓ Custom curve applied: {0} mV · {1} MHz ({2:+#;-#;0} MHz){3}."),
+                                actualMv, mhz, offMhz, mTxt);
                             lblStatus.ForeColor = accentPurple;
                         }
                     }));
@@ -2654,13 +2897,14 @@ namespace WinTuner
                 if (!silent)
                 {
                     RefreshAllStates();
-                    lblStatus.Text = "✓ Đã tắt hẳn MSI Afterburner — GPU sẽ tự ngủ khi làm việc nhẹ.";
+                    lblStatus.Text = I18n.T("✓ Đã tắt hẳn MSI Afterburner — GPU sẽ tự ngủ khi làm việc nhẹ.",
+                                            "✓ Closed MSI Afterburner — discrete GPU can sleep during light work.");
                     lblStatus.ForeColor = accentAmber;
                 }
             }
             catch (Exception ex)
             {
-                if (!silent) SetStatus(false, "✗ Lỗi đóng Afterburner: " + ex.Message);
+                if (!silent) SetStatus(false, I18n.T("✗ Lỗi đóng Afterburner: ", "✗ Failed to close Afterburner: ") + ex.Message);
             }
         }
 
@@ -2686,7 +2930,8 @@ namespace WinTuner
                     catch { }
                 }
                 Process.Start(new ProcessStartInfo { FileName = HardwareInfo.AfterburnerExe, UseShellExecute = false });
-                lblStatus.Text = "Đã mở MSI Afterburner (bấm Ctrl+F → kéo nhẹ 1 chấm → Apply ✓ → Lưu 💾 ô số 1).";
+                lblStatus.Text = I18n.T("Đã mở MSI Afterburner (bấm Ctrl+F → kéo nhẹ 1 chấm → Apply ✓ → Lưu 💾 ô số 1).",
+                                        "Opened MSI Afterburner (press Ctrl+F → nudge 1 dot → Apply ✓ → Save 💾 to #1).");
                 lblStatus.ForeColor = accentCyan;
             }
             catch { }
@@ -2700,11 +2945,11 @@ namespace WinTuner
             dnsBusy = true;
             btnApplyDns.Enabled = false;
             btnResetDns.Enabled = false;
-            lblDnsBadge.Text = "● Đang áp dụng...";
+            lblDnsBadge.Text = I18n.T("● Đang áp dụng...", "● Applying...");
             lblDnsBadge.ForeColor = accentCyan;
             lblStatus.Text = resetToIsp
-                ? "Đang trả DNS về Mặc định (DHCP) cho Wi-Fi, LAN & USB..."
-                : string.Format("Đang bật DNS {0} ({1}) cho Wi-Fi, LAN & USB...", preset.ShortName, preset.V4Primary);
+                ? I18n.T("Đang trả DNS về Mặc định (DHCP) cho Wi-Fi, LAN & USB...", "Resetting DNS to Default (DHCP) for Wi-Fi, LAN & USB...")
+                : string.Format(I18n.T("Đang bật DNS {0} ({1}) cho Wi-Fi, LAN & USB...", "Applying {0} DNS ({1}) to Wi-Fi, LAN & USB..."), preset.ShortName, preset.V4Primary);
             lblStatus.ForeColor = accentCyan;
 
             ThreadPool.QueueUserWorkItem(_ =>
@@ -2727,11 +2972,11 @@ namespace WinTuner
                         RefreshAllStates();
                         if (err != null)
                         {
-                            SetStatus(false, "✗ Lỗi đổi DNS: " + err);
+                            SetStatus(false, I18n.T("✗ Lỗi đổi DNS: ", "✗ DNS update failed: ") + err);
                         }
                         else if (updated == null || updated.Count == 0)
                         {
-                            SetStatus(false, "✗ Không tìm thấy card mạng (Wi-Fi / LAN / USB).");
+                            SetStatus(false, I18n.T("✗ Không tìm thấy card mạng (Wi-Fi / LAN / USB).", "✗ No target network adapters found."));
                         }
                         else
                         {
@@ -2739,11 +2984,13 @@ namespace WinTuner
                             if (!resetToIsp)
                             {
                                 string tag = HardwareInfo.IsWindows11 ? " + DoH" : "";
-                                SetStatus(true, string.Format("✓ Đã bật DNS {0} ({1}{2}) cho: {3}.", preset.ShortName, preset.V4Primary, tag, list));
+                                SetStatus(true, string.Format(
+                                    I18n.T("✓ Đã bật DNS {0} ({1}{2}) cho: {3}.", "✓ Applied {0} DNS ({1}{2}) to: {3}."),
+                                    preset.ShortName, preset.V4Primary, tag, list));
                             }
                             else
                             {
-                                lblStatus.Text = "✓ Đã trả DNS Mặc định (ISP) cho: " + list + ".";
+                                lblStatus.Text = I18n.T("✓ Đã trả DNS Mặc định (ISP) cho: ", "✓ Reset DNS to Default (ISP) for: ") + list + ".";
                                 lblStatus.ForeColor = accentAmber;
                             }
                         }
@@ -2758,9 +3005,10 @@ namespace WinTuner
             if (testingLoad) return;
             testingLoad = true;
             btnTestCpu.Enabled = false;
-            btnTestCpu.LabelText = "Đang đo 2s...";
+            btnTestCpu.LabelText = I18n.T("Đang đo 2s...", "Testing 2s...");
             btnTestCpu.Invalidate();
-            lblStatus.Text = "Đang kéo tải nhẹ 6 luồng trong 2 giây để đo xung đỉnh CPU...";
+            lblStatus.Text = I18n.T("Đang kéo tải nhẹ 6 luồng trong 2 giây để đo xung đỉnh CPU...",
+                                    "Running a light 6-thread load for 2 seconds to measure peak CPU clock...");
             lblStatus.ForeColor = accentCyan;
 
             ThreadPool.QueueUserWorkItem(_ =>
@@ -2799,9 +3047,11 @@ namespace WinTuner
                     {
                         testingLoad = false;
                         btnTestCpu.Enabled = true;
-                        btnTestCpu.LabelText = "Test tải CPU 2s";
+                        btnTestCpu.LabelText = I18n.T("Test tải CPU 2s", "Test CPU Load 2s");
                         btnTestCpu.Invalidate();
-                        SetStatus(true, string.Format("✓ Xung CPU thực tế dưới tải 2s đạt đỉnh ~{0:0.00} GHz.", peak));
+                        SetStatus(true, string.Format(
+                            I18n.T("✓ Xung CPU thực tế dưới tải 2s đạt đỉnh ~{0:0.00} GHz.",
+                                   "✓ Peak CPU clock under 2s load: ~{0:0.00} GHz."), peak));
                     }));
                 }
                 catch { }
@@ -2813,7 +3063,7 @@ namespace WinTuner
             if (checkingGpu || !HardwareInfo.HasNvidiaGpu) return;
             checkingGpu = true;
             btnMeasureGpu.Enabled = false;
-            lblGpuDetail.Text = "Đang đo GPU...";
+            lblGpuDetail.Text = I18n.T("Đang đo GPU...", "Reading GPU...");
             lblGpuDetail.ForeColor = accentCyan;
 
             ThreadPool.QueueUserWorkItem(_ =>
