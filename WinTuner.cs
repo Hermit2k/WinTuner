@@ -592,29 +592,89 @@ namespace WinTuner
             StateMessage = "Sẵn sàng (" + cachedDefaultPoints.Count + " điểm VF).";
         }
 
+        private static List<string> FindAllCandidateNvidiaCfgs()
+        {
+            var results = new List<string>();
+            var searchDirs = new List<string>();
+            string pDir = HardwareInfo.AfterburnerProfilesDir;
+            if (!string.IsNullOrEmpty(pDir) && Directory.Exists(pDir))
+                searchDirs.Add(pDir);
+
+            // Also check Windows UAC VirtualStore in case Afterburner wrote there without elevation
+            try
+            {
+                if (!string.IsNullOrEmpty(pDir) && pDir.Length > 3 && pDir[1] == ':')
+                {
+                    string rel = pDir.Substring(3);
+                    string vs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"VirtualStore\" + rel);
+                    if (Directory.Exists(vs)) searchDirs.Add(vs);
+                }
+            }
+            catch { }
+
+            foreach (string d in searchDirs)
+            {
+                try
+                {
+                    foreach (string f in Directory.GetFiles(d, "VEN_10DE*.cfg"))
+                    {
+                        if (f.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) continue;
+                        results.Add(f);
+                    }
+                }
+                catch { }
+            }
+            return results;
+        }
+
+        private static string ExtractBestVfCurveHex(string content)
+        {
+            if (string.IsNullOrEmpty(content)) return null;
+
+            // 1. Prefer [Defaults] section strictly (stop at next section header)
+            var defSec = Regex.Match(content, @"(?m)^\[Defaults\][^\r\n]*\r?\n((?:(?!\[)[^\r\n]*\r?\n?)*)");
+            if (defSec.Success)
+            {
+                var mDef = Regex.Match(defSec.Groups[1].Value, @"VFCurve=([0-9A-Fa-f]{48,})");
+                if (mDef.Success) return mDef.Groups[1].Value.Trim();
+            }
+
+            // 2. Fallback: any valid VFCurve in [Profile1..5] or [Startup]
+            var mAny = Regex.Match(content, @"VFCurve=([0-9A-Fa-f]{48,})");
+            if (mAny.Success) return mAny.Groups[1].Value.Trim();
+
+            return null;
+        }
+
         public static string FindNvidiaProfileCfg()
         {
             if (!string.IsNullOrEmpty(cachedCfgPath) && File.Exists(cachedCfgPath))
                 return cachedCfgPath;
 
-            string pDir = HardwareInfo.AfterburnerProfilesDir;
-            if (string.IsNullOrEmpty(pDir) || !Directory.Exists(pDir)) return null;
+            var files = FindAllCandidateNvidiaCfgs();
+            string bestWithCurve = null;
+            long bestCurveLen = -1;
+            string bestAny = null;
+            long bestAnyLen = -1;
 
-            string[] files = Directory.GetFiles(pDir, "VEN_10DE*.cfg");
-            string best = null;
-            long bestLen = -1;
             foreach (string f in files)
             {
-                if (f.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
                     long len = new FileInfo(f).Length;
-                    if (len > bestLen) { bestLen = len; best = f; }
+                    if (len > bestAnyLen) { bestAnyLen = len; bestAny = f; }
+                    string txt = File.ReadAllText(f);
+                    if (!string.IsNullOrEmpty(ExtractBestVfCurveHex(txt)) && len > bestCurveLen)
+                    {
+                        bestCurveLen = len;
+                        bestWithCurve = f;
+                    }
                 }
                 catch { }
             }
-            cachedCfgPath = best;
-            return best;
+
+            cachedCfgPath = bestWithCurve ?? bestAny;
+            return cachedCfgPath;
         }
 
         private static byte[] HexToBytes(string hex)
@@ -640,26 +700,27 @@ namespace WinTuner
             string cfgPath = FindNvidiaProfileCfg();
             if (string.IsNullOrEmpty(cfgPath))
             {
-                error = "Chưa có file cấu hình GPU trong MSI Afterburner\\Profiles.";
+                error = "Chưa có file VEN_10DE*.cfg trong MSI Afterburner\\Profiles.";
                 return false;
             }
 
             try
             {
                 string content = File.ReadAllText(cfgPath);
-                var m = Regex.Match(content, @"\[Defaults\][\s\S]*?VFCurve=([0-9A-Fa-f]+)");
-                if (!m.Success)
+                string hex = ExtractBestVfCurveHex(content);
+                if (string.IsNullOrEmpty(hex))
                 {
-                    error = "Chưa có mục [Defaults] VFCurve. Hãy mở Afterburner 1 lần rồi bấm Reset (↻).";
+                    error = "File " + Path.GetFileName(cfgPath) + " chưa có dữ liệu VFCurve (cần mở Ctrl+F → Apply → Lưu ô 1).";
                     return false;
                 }
-                byte[] raw = HexToBytes(m.Groups[1].Value.Trim());
+                byte[] raw = HexToBytes(hex);
                 if (raw.Length < 24)
                 {
-                    error = "Dữ liệu [Defaults] VFCurve không hợp lệ.";
+                    error = "Dữ liệu VFCurve không hợp lệ.";
                     return false;
                 }
                 uint count = BitConverter.ToUInt32(raw, 4);
+                byte[] zeroBytes = BitConverter.GetBytes(0f);
                 var pts = new List<VfPoint>();
                 for (int i = 0; i < count; i++)
                 {
@@ -667,9 +728,10 @@ namespace WinTuner
                     if (off + 12 > raw.Length) break;
                     float mv  = BitConverter.ToSingle(raw, off);
                     float mhz = BitConverter.ToSingle(raw, off + 4);
-                    float dlt = BitConverter.ToSingle(raw, off + 8);
+                    // Zero out delta in cached base template so fallback from [Profile1..5] is pure stock
+                    Buffer.BlockCopy(zeroBytes, 0, raw, off + 8, 4);
                     if (mv > 100f && mhz > 50f)
-                        pts.Add(new VfPoint { Index = i, Mv = mv, BaseMhz = mhz, DeltaMhz = dlt });
+                        pts.Add(new VfPoint { Index = i, Mv = mv, BaseMhz = mhz, DeltaMhz = 0f });
                 }
                 if (pts.Count < 15)
                 {
@@ -2003,11 +2065,11 @@ namespace WinTuner
                 {
                     cardGpuWarning.FillColor = Color.FromArgb(40, 28, 18);
                     cardGpuWarning.BorderColor = accentAmber;
-                    lblWarnTitle.Text = "⚠ Chưa khởi tạo bảng điện áp gốc ([Defaults])";
+                    lblWarnTitle.Text = "⚠ Chưa có dữ liệu đường cong VF trong Afterburner";
                     lblWarnTitle.ForeColor = accentAmber;
                     lblWarnDesc.Text = string.Format(
                         "Đã thấy Afterburner tại: {0}\n" +
-                        "Nhưng chưa có bảng VF gốc của GPU. Hãy mở Afterburner 1 lần (khi GPU rời đang bật), bấm nút Reset (↻) → đóng lại → bấm 'Kiểm tra'.",
+                        "Khởi tạo bảng VF (chỉ làm 1 lần): bấm 'Mở Afterburner ↗' → bấm Ctrl+F (Curve Editor) → kéo nhẹ 1 chấm bất kỳ → bấm Apply (✓) rồi bấm Lưu (💾) vào ô số 1 → bấm '↻ Kiểm tra'.",
                         HardwareInfo.AfterburnerDir ?? "");
                     btnWarnAction.Visible = true;
                     btnWarnAction.LabelText = "Mở Afterburner ↗";
@@ -2346,7 +2408,7 @@ namespace WinTuner
             {
                 lblGpuBadge.Text = "⚠ Chưa có bảng VF gốc";
                 lblGpuBadge.ForeColor = accentAmber;
-                lblGpuDetail.Text = "Mở Afterburner → Reset 1 lần";
+                lblGpuDetail.Text = "Mở Afterburner → Ctrl+F → Lưu ô 1";
             }
             else
             {
@@ -2540,8 +2602,24 @@ namespace WinTuner
             if (string.IsNullOrEmpty(HardwareInfo.AfterburnerExe) || !File.Exists(HardwareInfo.AfterburnerExe)) return;
             try
             {
+                // Wake NVIDIA dGPU first on Optimus laptops so Afterburner detects the real VEN_10DE GPU
+                if (HardwareInfo.HasNvidiaGpu)
+                {
+                    try
+                    {
+                        var wake = Process.Start(new ProcessStartInfo
+                        {
+                            FileName = "nvidia-smi",
+                            Arguments = "--query-gpu=name --format=csv,noheader",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                        if (wake != null) wake.WaitForExit(1500);
+                    }
+                    catch { }
+                }
                 Process.Start(new ProcessStartInfo { FileName = HardwareInfo.AfterburnerExe, UseShellExecute = false });
-                lblStatus.Text = "Đã mở MSI Afterburner (bấm Ctrl+F để xem đường cong VF).";
+                lblStatus.Text = "Đã mở MSI Afterburner (bấm Ctrl+F → kéo nhẹ 1 chấm → Apply ✓ → Lưu 💾 ô số 1).";
                 lblStatus.ForeColor = accentCyan;
             }
             catch { }

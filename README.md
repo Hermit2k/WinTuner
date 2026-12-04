@@ -26,8 +26,8 @@
   - Tự tính độ lệch OC so với xung gốc tại mức `mV` đó kèm cảnh báo màu an toàn.
   - Tự tạo file backup `*.wintuner_orig.bak` trước khi ghi và luôn giữ nguyên 5 Profile mặc định khi bạn thử nghiệm chỉnh tay.
 - **Cảnh báo thông minh:**
-  - Tự báo nếu máy **chưa cài MSI Afterburner** (kèm nút tải trang chủ + kiểm tra lại).
-  - Tự báo nếu chưa khởi tạo bảng `[Defaults]` (hướng dẫn mở Afterburner bấm Reset 1 lần).
+  - Tự báo nếu máy **chưa cài MSI Afterburner** (kèm nút tải trang chủ, nút **Chọn file `.exe` thủ công** cho bản Portable/thư mục lạ, và nút kiểm tra lại).
+  - Tự báo nếu Afterburner chưa xuất bảng `VFCurve` gốc (hướng dẫn mở Afterburner → `Ctrl+F` → kéo nhẹ 1 chấm → `Apply (✓)` → `Lưu (💾)` vào ô số 1).
   - Tự vô hiệu hóa gọn gàng nếu máy không có GPU NVIDIA (CPU & DNS vẫn dùng bình thường).
 
 ### 4. Mạng & DNS 1-Click (Wi-Fi · Ethernet · USB Điện thoại)
