@@ -132,17 +132,19 @@ namespace WinTuner
                                 {
                                     if (sk == null) continue;
                                     string desc = sk.GetValue("DriverDesc") as string;
+                                    string prov = (sk.GetValue("ProviderName") as string) ?? "";
                                     if (string.IsNullOrEmpty(desc)) continue;
                                     string low = desc.ToLowerInvariant();
-                                    if (low.Contains("nvidia") || low.Contains("geforce") || low.Contains("quadro") || low.Contains("rtx ") || low.Contains("gtx "))
+                                    string provLow = prov.ToLowerInvariant();
+                                    if (provLow.Contains("nvidia") || low.Contains("nvidia") || low.Contains("geforce") || low.Contains("quadro") || low.Contains("rtx ") || low.Contains("gtx "))
                                     {
                                         nvidiaName = desc;
                                     }
-                                    else if (low.Contains("amd") || low.Contains("radeon"))
+                                    else if (provLow.Contains("amd") || low.Contains("amd") || low.Contains("radeon"))
                                     {
                                         if (amdName == null) amdName = desc;
                                     }
-                                    else if (low.Contains("intel"))
+                                    else if (provLow.Contains("intel") || low.Contains("intel"))
                                     {
                                         if (intelName == null) intelName = desc;
                                     }
@@ -154,6 +156,33 @@ namespace WinTuner
                 }
             }
             catch { }
+
+            // Fallback: query nvidia-smi in case Registry class key is non-standard
+            if (string.IsNullOrEmpty(nvidiaName))
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "nvidia-smi",
+                        Arguments = "--query-gpu=name --format=csv,noheader",
+                        RedirectStandardOutput = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                    using (var p = Process.Start(psi))
+                    {
+                        string o = p.StandardOutput.ReadToEnd().Trim();
+                        p.WaitForExit(3000);
+                        if (!string.IsNullOrEmpty(o) && !o.ToLowerInvariant().Contains("failed"))
+                        {
+                            string firstLine = o.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+                            if (!string.IsNullOrEmpty(firstLine)) nvidiaName = firstLine;
+                        }
+                    }
+                }
+                catch { }
+            }
 
             if (!string.IsNullOrEmpty(nvidiaName))
             {
@@ -184,67 +213,227 @@ namespace WinTuner
             return s;
         }
 
-        private static void DetectAfterburner()
+        private static bool TrySetAfterburnerFromPath(string pathOrExe)
         {
-            AfterburnerDir = null;
-            AfterburnerExe = null;
-            AfterburnerProfilesDir = null;
-
-            var candidates = new List<string>();
-
-            // 1. Check Registry keys
-            string[] regPaths = new[]
+            if (string.IsNullOrEmpty(pathOrExe)) return false;
+            try
             {
-                @"SOFTWARE\WOW6432Node\MSI\Afterburner",
-                @"SOFTWARE\MSI\Afterburner",
-                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Afterburner",
-                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Afterburner"
-            };
-            foreach (string rp in regPaths)
-            {
-                try
+                string clean = pathOrExe.Trim();
+                // Strip leading quote and trailing arguments/icon index
+                if (clean.StartsWith("\""))
                 {
-                    using (var k = Registry.LocalMachine.OpenSubKey(rp))
-                    {
-                        if (k == null) continue;
-                        string ip = k.GetValue("InstallPath") as string;
-                        if (!string.IsNullOrEmpty(ip))
-                        {
-                            if (ip.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                                candidates.Add(Path.GetDirectoryName(ip));
-                            else
-                                candidates.Add(ip);
-                        }
-                        string loc = k.GetValue("InstallLocation") as string;
-                        if (!string.IsNullOrEmpty(loc)) candidates.Add(loc);
-                        string uninst = k.GetValue("UninstallString") as string;
-                        if (!string.IsNullOrEmpty(uninst))
-                        {
-                            string clean = uninst.Trim('"');
-                            if (File.Exists(clean)) candidates.Add(Path.GetDirectoryName(clean));
-                        }
-                    }
+                    int q2 = clean.IndexOf('"', 1);
+                    if (q2 > 1) clean = clean.Substring(1, q2 - 1);
+                    else clean = clean.Trim('"');
                 }
-                catch { }
-            }
+                else
+                {
+                    int comma = clean.IndexOf(',');
+                    if (comma > 0) clean = clean.Substring(0, comma).Trim();
+                    int exeIdx = clean.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+                    if (exeIdx > 0) clean = clean.Substring(0, exeIdx + 4).Trim();
+                }
 
-            // 2. Common install locations
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "MSI Afterburner"));
-            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MSI Afterburner"));
-            candidates.Add(@"D:\Program Files (x86)\MSI Afterburner");
-            candidates.Add(@"D:\MSI Afterburner");
+                string dir = clean;
+                if (clean.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    dir = Path.GetDirectoryName(clean);
+                if (string.IsNullOrEmpty(dir)) return false;
 
-            foreach (string dir in candidates)
-            {
-                if (string.IsNullOrEmpty(dir)) continue;
                 string exe = Path.Combine(dir, "MSIAfterburner.exe");
                 if (File.Exists(exe))
                 {
                     AfterburnerDir = dir;
                     AfterburnerExe = exe;
                     AfterburnerProfilesDir = Path.Combine(dir, "Profiles");
-                    return;
+                    return true;
                 }
+            }
+            catch { }
+            return false;
+        }
+
+        private static string ResolveShortcutTarget(string lnkPath)
+        {
+            try
+            {
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return null;
+                object shell = Activator.CreateInstance(shellType);
+                object sc = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+                if (sc == null) return null;
+                return sc.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.GetProperty, null, sc, null) as string;
+            }
+            catch { return null; }
+        }
+
+        public static void SaveCustomAfterburnerPath(string exePath)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(@"Software\WinTunerApp"))
+                {
+                    if (k != null) k.SetValue("CustomAfterburnerPath", exePath ?? "");
+                }
+            }
+            catch { }
+        }
+
+        private static void DetectAfterburner()
+        {
+            AfterburnerDir = null;
+            AfterburnerExe = null;
+            AfterburnerProfilesDir = null;
+
+            // 1. User-selected custom path saved in Registry
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\WinTunerApp"))
+                {
+                    if (k != null)
+                    {
+                        string saved = k.GetValue("CustomAfterburnerPath") as string;
+                        if (TrySetAfterburnerFromPath(saved)) return;
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Currently running MSIAfterburner.exe process (catches portable / any drive instantly)
+            try
+            {
+                var procs = Process.GetProcessesByName("MSIAfterburner");
+                foreach (var p in procs)
+                {
+                    try
+                    {
+                        string fn = p.MainModule != null ? p.MainModule.FileName : null;
+                        if (TrySetAfterburnerFromPath(fn)) return;
+                    }
+                    catch { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { }
+
+            // 3. Registry 32-bit & 64-bit views (HKLM + HKCU): direct keys + full Uninstall scan + App Paths
+            var regTargets = new[]
+            {
+                new { Hive = RegistryHive.LocalMachine, View = RegistryView.Registry32 },
+                new { Hive = RegistryHive.LocalMachine, View = RegistryView.Registry64 },
+                new { Hive = RegistryHive.CurrentUser,  View = RegistryView.Default }
+            };
+
+            string[] directSubkeys = new[]
+            {
+                @"SOFTWARE\MSI\Afterburner",
+                @"SOFTWARE\Unwinder\Afterburner",
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\MSIAfterburner.exe"
+            };
+
+            foreach (var rt in regTargets)
+            {
+                try
+                {
+                    using (var baseKey = RegistryKey.OpenBaseKey(rt.Hive, rt.View))
+                    {
+                        foreach (string sub in directSubkeys)
+                        {
+                            try
+                            {
+                                using (var k = baseKey.OpenSubKey(sub))
+                                {
+                                    if (k == null) continue;
+                                    if (TrySetAfterburnerFromPath(k.GetValue("InstallPath") as string)) return;
+                                    if (TrySetAfterburnerFromPath(k.GetValue("Path") as string)) return;
+                                    if (TrySetAfterburnerFromPath(k.GetValue("") as string)) return;
+                                }
+                            }
+                            catch { }
+                        }
+
+                        // Scan ALL Uninstall subkeys for any Afterburner version/name
+                        try
+                        {
+                            using (var uninstRoot = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"))
+                            {
+                                if (uninstRoot != null)
+                                {
+                                    foreach (string skName in uninstRoot.GetSubKeyNames())
+                                    {
+                                        try
+                                        {
+                                            using (var sk = uninstRoot.OpenSubKey(skName))
+                                            {
+                                                if (sk == null) continue;
+                                                string dn = (sk.GetValue("DisplayName") as string) ?? "";
+                                                if (skName.IndexOf("Afterburner", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                                    dn.IndexOf("Afterburner", StringComparison.OrdinalIgnoreCase) < 0)
+                                                    continue;
+                                                if (TrySetAfterburnerFromPath(sk.GetValue("InstallLocation") as string)) return;
+                                                if (TrySetAfterburnerFromPath(sk.GetValue("InstallPath") as string)) return;
+                                                if (TrySetAfterburnerFromPath(sk.GetValue("DisplayIcon") as string)) return;
+                                                if (TrySetAfterburnerFromPath(sk.GetValue("UninstallString") as string)) return;
+                                            }
+                                        }
+                                        catch { }
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+
+            // 4. Scan Start Menu & Desktop shortcuts (.lnk)
+            string[] shortcutRoots = new[]
+            {
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs"),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+            };
+            foreach (string root in shortcutRoots)
+            {
+                if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
+                try
+                {
+                    foreach (string lnk in Directory.GetFiles(root, "*Afterburner*.lnk", SearchOption.AllDirectories))
+                    {
+                        string target = ResolveShortcutTarget(lnk);
+                        if (TrySetAfterburnerFromPath(target)) return;
+                    }
+                }
+                catch { }
+            }
+
+            // 5. Scan common folders across ALL fixed drives (C:, D:, E:, F:...) + LocalAppData
+            var dirs = new List<string>();
+            dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "MSI Afterburner"));
+            dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MSI Afterburner"));
+            dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MSI Afterburner"));
+            dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "MSI Afterburner"));
+
+            try
+            {
+                foreach (var drv in DriveInfo.GetDrives())
+                {
+                    if (!drv.IsReady || drv.DriveType != DriveType.Fixed) continue;
+                    string r = drv.RootDirectory.FullName;
+                    dirs.Add(Path.Combine(r, @"Program Files (x86)\MSI Afterburner"));
+                    dirs.Add(Path.Combine(r, @"Program Files\MSI Afterburner"));
+                    dirs.Add(Path.Combine(r, "MSI Afterburner"));
+                    dirs.Add(Path.Combine(r, @"Tools\MSI Afterburner"));
+                    dirs.Add(Path.Combine(r, @"Apps\MSI Afterburner"));
+                    dirs.Add(Path.Combine(r, @"Games\MSI Afterburner"));
+                }
+            }
+            catch { }
+
+            foreach (string d in dirs)
+            {
+                if (TrySetAfterburnerFromPath(d)) return;
             }
         }
     }
@@ -1206,6 +1395,7 @@ namespace WinTuner
         private Label lblWarnTitle;
         private Label lblWarnDesc;
         private PillButton btnWarnAction;
+        private PillButton btnWarnBrowse;
         private PillButton btnWarnRecheck;
 
         // Network / DNS tiles
@@ -1564,35 +1754,49 @@ namespace WinTuner
             };
             Controls.Add(cardGpuWarning);
 
-            lblWarnTitle = MakeLabel("⚠ Chưa cài đặt MSI Afterburner", 18, 22, 11.0f, FontStyle.Bold, accentAmber, 444, 24);
-            lblWarnDesc  = MakeLabel("", 18, 54, 8.8f, FontStyle.Regular, textWhite, 444, 72);
+            lblWarnTitle = MakeLabel("⚠ Chưa tìm thấy MSI Afterburner", 18, 18, 10.6f, FontStyle.Bold, accentAmber, 444, 24);
+            lblWarnDesc  = MakeLabel("", 18, 48, 8.6f, FontStyle.Regular, textWhite, 444, 82);
             btnWarnAction = new PillButton
             {
-                LabelText = "Tải MSI Afterburner ↗",
-                Location = new Point(S(18), S(140)),
-                Size = new Size(S(196), S(34)),
+                LabelText = "Tải Afterburner ↗",
+                Location = new Point(S(18), S(142)),
+                Size = new Size(S(164), S(34)),
                 FillColor = Color.FromArgb(14, 116, 144),
                 HoverColor = Color.FromArgb(8, 145, 178),
                 BorderColor = accentCyan,
                 TextColor = textWhite,
-                FontSize = 8.8f,
+                FontSize = 8.5f,
                 Radius = S(7)
             };
             btnWarnAction.Click += (s, e) => OnWarningActionClick();
 
+            btnWarnBrowse = new PillButton
+            {
+                LabelText = "📂 Chọn file .exe...",
+                Location = new Point(S(190), S(142)),
+                Size = new Size(S(156), S(34)),
+                FillColor = Color.FromArgb(46, 36, 66),
+                HoverColor = Color.FromArgb(62, 48, 88),
+                BorderColor = accentPurple,
+                TextColor = textWhite,
+                FontSize = 8.5f,
+                Radius = S(7)
+            };
+            btnWarnBrowse.Click += (s, e) => BrowseForAfterburner();
+
             btnWarnRecheck = new PillButton
             {
-                LabelText = "↻ Kiểm tra lại",
-                Location = new Point(S(226), S(140)),
-                Size = new Size(S(136), S(34)),
+                LabelText = "↻ Kiểm tra",
+                Location = new Point(S(354), S(142)),
+                Size = new Size(S(108), S(34)),
                 TextColor = accentAmber,
                 BorderColor = accentAmber,
-                FontSize = 8.8f,
+                FontSize = 8.5f,
                 Radius = S(7)
             };
             btnWarnRecheck.Click += (s, e) => RecheckHardware();
 
-            cardGpuWarning.Controls.AddRange(new Control[] { lblWarnTitle, lblWarnDesc, btnWarnAction, btnWarnRecheck });
+            cardGpuWarning.Controls.AddRange(new Control[] { lblWarnTitle, lblWarnDesc, btnWarnAction, btnWarnBrowse, btnWarnRecheck });
 
             // ===== SECTION 4: NETWORK & DNS =====
             Controls.Add(MakeLabel("MẠNG & DNS — WI-FI · LAN · USB", 20, 562, 8.0f, FontStyle.Bold, textMuted));
@@ -1782,17 +1986,18 @@ namespace WinTuner
                 {
                     cardGpuWarning.FillColor = Color.FromArgb(40, 28, 18);
                     cardGpuWarning.BorderColor = accentAmber;
-                    lblWarnTitle.Text = "⚠ Chưa cài đặt MSI Afterburner";
+                    lblWarnTitle.Text = "⚠ Chưa tìm thấy MSI Afterburner";
                     lblWarnTitle.ForeColor = accentAmber;
                     lblWarnDesc.Text = string.Format(
-                        "Đã nhận diện GPU {0}, nhưng máy bạn chưa cài MSI Afterburner.\n" +
-                        "Cần cài đặt MSI Afterburner để bật 5 Profile Undervolt và Chỉnh tay UV/OC.\n" +
-                        "(Các mục chỉnh CPU và Mạng/DNS vẫn hoạt động bình thường.)",
+                        "Đã nhận diện GPU {0}, nhưng chưa thấy MSI Afterburner trên máy.\n" +
+                        "• Nếu chưa cài: bấm 'Tải Afterburner ↗' rồi cài đặt.\n" +
+                        "• Nếu đã cài ở thư mục khác / Portable: bấm 'Chọn file .exe...' để chỉ tới MSIAfterburner.exe.",
                         HardwareInfo.GpuName);
                     btnWarnAction.Visible = true;
-                    btnWarnAction.LabelText = "Tải MSI Afterburner ↗";
+                    btnWarnAction.LabelText = "Tải Afterburner ↗";
+                    btnWarnBrowse.Visible = true;
                     btnWarnRecheck.Visible = true;
-                    btnWarnRecheck.Location = new Point(S(226), S(140));
+                    btnWarnRecheck.Location = new Point(S(354), S(142));
                 }
                 else if (VfCurveManager.State == GpuSupportState.MissingDefaultsCurve)
                 {
@@ -1800,13 +2005,15 @@ namespace WinTuner
                     cardGpuWarning.BorderColor = accentAmber;
                     lblWarnTitle.Text = "⚠ Chưa khởi tạo bảng điện áp gốc ([Defaults])";
                     lblWarnTitle.ForeColor = accentAmber;
-                    lblWarnDesc.Text =
-                        "Đã tìm thấy MSI Afterburner nhưng chưa có bảng đường cong mặc định của GPU.\n" +
-                        "Cách khởi tạo nhanh (1 lần duy nhất): bấm 'Mở Afterburner ↗' → bấm nút Reset (↻) → đóng Afterburner → bấm 'Kiểm tra lại'.";
+                    lblWarnDesc.Text = string.Format(
+                        "Đã thấy Afterburner tại: {0}\n" +
+                        "Nhưng chưa có bảng VF gốc của GPU. Hãy mở Afterburner 1 lần (khi GPU rời đang bật), bấm nút Reset (↻) → đóng lại → bấm 'Kiểm tra'.",
+                        HardwareInfo.AfterburnerDir ?? "");
                     btnWarnAction.Visible = true;
                     btnWarnAction.LabelText = "Mở Afterburner ↗";
+                    btnWarnBrowse.Visible = true;
                     btnWarnRecheck.Visible = true;
-                    btnWarnRecheck.Location = new Point(S(226), S(140));
+                    btnWarnRecheck.Location = new Point(S(354), S(142));
                 }
                 else
                 {
@@ -1820,10 +2027,33 @@ namespace WinTuner
                         "Bạn vẫn có thể dùng đầy đủ các tính năng chỉnh CPU và Mạng/DNS ở trên & dưới.",
                         HardwareInfo.GpuName);
                     btnWarnAction.Visible = false;
+                    btnWarnBrowse.Visible = false;
                     btnWarnRecheck.Visible = true;
-                    btnWarnRecheck.Location = new Point(S(18), S(140));
+                    btnWarnRecheck.Location = new Point(S(18), S(142));
                 }
                 cardGpuWarning.Invalidate();
+            }
+        }
+
+        private void BrowseForAfterburner()
+        {
+            using (var ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Chọn file MSIAfterburner.exe";
+                ofd.Filter = "MSI Afterburner (MSIAfterburner.exe)|MSIAfterburner.exe|Executable (*.exe)|*.exe";
+                ofd.FileName = "MSIAfterburner.exe";
+                ofd.CheckFileExists = true;
+                if (ofd.ShowDialog(this) == DialogResult.OK)
+                {
+                    string picked = ofd.FileName;
+                    if (!File.Exists(picked))
+                    {
+                        SetStatus(false, "✗ File không tồn tại.");
+                        return;
+                    }
+                    HardwareInfo.SaveCustomAfterburnerPath(picked);
+                    RecheckHardware();
+                }
             }
         }
 
